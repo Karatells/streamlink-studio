@@ -136,4 +136,4 @@ Copy `web/locales/en.json` to `web/locales/es.json`, translate it, and register 
 
 ## Roadmap
 
-Twitch token validation, Discord and browser/desktop notifications, upload to Google Drive / S3, automatic cleanup when the disk fills up, Docker image.
+Twitch token validation, Discord and browser/desktop notifications, upload to Google Drive / S3, Docker image.
