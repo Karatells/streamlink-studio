@@ -237,7 +237,7 @@ func isWordRune(r rune) bool {
 }
 
 var knownPlatforms = map[string]bool{"twitch": true, "youtube": true, "kick": true, "niconico": true,
-	"tiktok": true, "trovo": true, "facebook": true, "vk": true, "bigo": true}
+	"tiktok": true, "trovo": true, "facebook": true, "vk": true, "bigo": true, "patreon": true}
 
 // guessLegacy infers streamer/started for files without metadata (recorded by
 // older versions or copied in by hand). It does not rely on the streamer being

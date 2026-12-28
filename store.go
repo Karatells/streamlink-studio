@@ -39,6 +39,7 @@ type Channel struct {
 // Settings holds global defaults and global credentials.
 type Settings struct {
 	TwitchToken     string   `json:"twitch_token"`
+	PatreonSession  string   `json:"patreon_session"` // session_id cookie of patreon.com
 	HasCookies      bool     `json:"has_cookies"`
 	Proxy           string   `json:"proxy"`
 	DefaultQuality  string   `json:"default_quality"`

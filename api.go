@@ -121,6 +121,7 @@ func (a *API) view(ch Channel) ChannelView {
 
 type SettingsView struct {
 	HasTwitchToken  bool     `json:"has_twitch_token"`
+	HasPatreon      bool     `json:"has_patreon_session"`
 	HasCookies      bool     `json:"has_cookies"`
 	Proxy           string   `json:"proxy"`
 	DefaultQuality  string   `json:"default_quality"`
@@ -188,7 +189,7 @@ func settingsView(s Settings) SettingsView {
 	}
 	return SettingsView{RetainDays: s.RetainDays, RetainMaxGB: s.RetainMaxGB, MinFreeGB: s.MinFreeGB, MinFreeAction: rulesFrom(s).Action, RetainAuto: s.RetainAuto, ChatAll: s.ChatAll, ChatFormats: cf, FTPOn: s.FTPOn, FTPPort: port, FTPUser: s.FTPUser, HasFTPPass: s.FTPPass != "", FTPReadOnly: s.FTPReadOnly,
 		FTPRequireTLS: s.FTPRequireTLS, FTPPassive: s.FTPPassive, FTPPublicIP: s.FTPPublicIP, TelegramOn: s.TelegramOn, HasTelegramToken: s.TelegramToken != "", TelegramUsers: append([]int64{}, s.TelegramUsers...),
-		TelegramControl: s.TelegramControl, TelegramTypes: tt, TelegramLang: s.TelegramLang, HasTwitchToken: s.TwitchToken != "", HasCookies: s.HasCookies, Proxy: s.Proxy,
+		TelegramControl: s.TelegramControl, TelegramTypes: tt, TelegramLang: s.TelegramLang, HasTwitchToken: s.TwitchToken != "", HasPatreon: s.PatreonSession != "", HasCookies: s.HasCookies, Proxy: s.Proxy,
 		DefaultQuality: s.DefaultQuality, DefaultInterval: s.DefaultInterval, DefaultTemplate: s.DefaultTemplate,
 		RemuxAfter: s.RemuxAfter, StreamlinkBin: s.StreamlinkBin, FFmpegBin: s.FFmpegBin, UpdateChannel: s.UpdateChannel,
 		UpdateAuto: !s.UpdateCheckOff, NotifyOff: append([]string{}, s.NotifyOff...),
@@ -555,7 +556,8 @@ func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		TwitchToken     *string   `json:"twitch_token"` // nil = keep, "" = clear
+		TwitchToken     *string   `json:"twitch_token"`    // nil = keep, "" = clear
+		PatreonSession  *string   `json:"patreon_session"` // nil = keep, "" = clear
 		Proxy           *string   `json:"proxy"`
 		DefaultQuality  *string   `json:"default_quality"`
 		DefaultInterval *int      `json:"default_interval"`
@@ -606,6 +608,14 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	s := a.m.st.Settings()
 	if in.TwitchToken != nil {
 		s.TwitchToken = strings.TrimSpace(*in.TwitchToken)
+	}
+	if in.PatreonSession != nil {
+		v, err := cleanPatreonSession(*in.PatreonSession)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		s.PatreonSession = v
 	}
 	if in.Proxy != nil {
 		s.Proxy = strings.TrimSpace(*in.Proxy)
