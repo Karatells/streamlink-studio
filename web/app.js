@@ -58,8 +58,8 @@ function toast(msg, isErr, href) {
 
 /* Platform badges. Official logos are trademarked, so the default is a neutral monogram;
    a file <data>/icons/<platform>.svg|png|webp (e.g. twitch.svg) replaces it automatically. */
-const PLATFORM_HUE = { twitch: 265, youtube: 2, kick: 108, niconico: 30, tiktok: 335, facebook: 215, vimeo: 195, dailymotion: 220, trovo: 150, bilibili: 200 };
-const PLATFORM_MONO = { twitch: 'Tw', youtube: 'YT', kick: 'K', niconico: 'Nn', tiktok: 'TT', facebook: 'Fb' };
+const PLATFORM_HUE = { twitch: 265, youtube: 2, kick: 108, niconico: 30, tiktok: 335, facebook: 215, vimeo: 195, dailymotion: 220, trovo: 150, bilibili: 200, patreon: 12 };
+const PLATFORM_MONO = { twitch: 'Tw', youtube: 'YT', kick: 'K', niconico: 'Nn', tiktok: 'TT', facebook: 'Fb', patreon: 'Pa' };
 function platformBadge(name, big) {
   const n = String(name || '').toLowerCase();
   if (!n) return '';
@@ -219,6 +219,7 @@ function authLine(ch) {
     const has = ch.auth_mode === 'custom' ? ch.has_token : settings.has_twitch_token;
     return `${t('token_label')}: ${has ? '🟢 ' + t('token_set') : '⚪ ' + t('token_none')}`;
   }
+  if (ch.plugin === 'patreon') return `session_id: ${ch.auth_active ? '🟢 ' + t('token_set') : '⚪ ' + t('token_none')}`;
   const has = ch.has_cookies || settings.has_cookies;
   return `${t('cookie_label')}: ${has ? '🟢 ' + t('cookie_loaded') : '⚪ ' + t('cookie_none')}`;
 }
@@ -301,7 +302,7 @@ function channelModal(ch) {
         <button class="btn sm" type="button" id="cookie-up">${esc(t('upload_cookies'))}</button>
         <button class="btn sm danger" type="button" id="cookie-rm">${esc(t('remove_cookies'))}</button>
         <input type="file" id="cookie-file" accept=".txt,text/plain" hidden></div>
-      <div class="muted small">${esc(t('cookies_hint'))}</div>
+      <div class="muted small" id="cookie-hint"></div>
     </fieldset>
     <details><summary>${esc(t('advanced'))}</summary><div class="body" style="padding:0;gap:12px">
       <div class="two">
@@ -328,10 +329,12 @@ function channelModal(ch) {
   const platform = () => {
     const u = val('#f-url').toLowerCase();
     if (/(^|[/.])twitch\.tv/.test(u)) return 'twitch';
+    if (/(^|[/.])patreon\.com/.test(u)) return 'patreon';
     return 'other';
   };
   const syncUI = () => {
     $('#twitch-box', m).hidden = platform() !== 'twitch';
+    $('#cookie-hint', m).textContent = t(platform() === 'patreon' ? 'patreon_ch_hint' : 'cookies_hint');
     $('#token-box', m).hidden = (m.querySelector('input[name=authmode]:checked')?.value) !== 'custom';
     const has = cookiesAction === 'remove' ? false : cookiesAction ? true : ch.has_cookies;
     const cs = $('#cookie-state', m);
@@ -1309,6 +1312,10 @@ function settingsView(tab) {
         <div class="field"><label>${esc(t('set_twitch_token'))}</label>
           <div class="row"><input type="password" id="s-token" class="grow" autocomplete="off" placeholder="${settings.has_twitch_token ? esc(t('token_keep')) : ''}">
           ${settings.has_twitch_token ? `<button class="btn sm danger" id="s-token-clear">${esc(t('remove_cookies'))}</button>` : ''}</div></div>
+        <div class="field"><label>${esc(t('set_patreon'))}</label>
+          <div class="row"><input type="password" id="s-patreon" class="grow" autocomplete="off" placeholder="${settings.has_patreon_session ? esc(t('token_keep')) : ''}">
+          ${settings.has_patreon_session ? `<button class="btn sm danger" id="s-patreon-clear">${esc(t('remove_cookies'))}</button>` : ''}</div>
+          <span class="muted small">${esc(t('set_patreon_hint'))}</span></div>
         <div class="field"><label>${esc(t('set_global_cookies'))}</label>
           <div class="row"><span class="badge">${settings.has_cookies ? '🟢 ' + esc(t('cookie_loaded')) : '⚪ ' + esc(t('cookie_none'))}</span>
             <button class="btn sm" id="s-ck-up">${esc(t('upload_cookies'))}</button>
@@ -1316,9 +1323,11 @@ function settingsView(tab) {
             <input type="file" id="s-ck-file" accept=".txt,text/plain" hidden></div></div>
         <div class="field"><label>${esc(t('set_proxy'))}</label><input type="text" id="s-proxy" value="${esc(settings.proxy)}" placeholder="http://user:pass@host:port"></div>
       </fieldset>${saveBar}`;
-      save(() => { const b = { proxy: v('#s-proxy') }; if (v('#s-token')) b.twitch_token = v('#s-token'); return b; });
+      save(() => { const b = { proxy: v('#s-proxy') }; if (v('#s-token')) b.twitch_token = v('#s-token'); if (v('#s-patreon')) b.patreon_session = v('#s-patreon'); return b; });
       const clr = $('#s-token-clear');
       if (clr) clr.onclick = guard(async () => { await api('PUT', '/settings', { twitch_token: '' }); reload(); });
+      const pclr = $('#s-patreon-clear');
+      if (pclr) pclr.onclick = guard(async () => { await api('PUT', '/settings', { patreon_session: '' }); reload(); });
       $('#s-ck-up').onclick = () => $('#s-ck-file').click();
       $('#s-ck-file').onchange = guard(async (e) => {
         const f = e.target.files[0];

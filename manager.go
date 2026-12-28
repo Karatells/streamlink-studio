@@ -109,6 +109,10 @@ func NewManager(cfg Config, st *Store) *Manager {
 	m.notes = OpenNotifier(filepath.Join(cfg.DataDir, "notifications.json"), func() []string { return st.Settings().NotifyOff })
 	m.enc = make(chan struct{}, 1)
 	m.elog = OpenEventLog(filepath.Join(cfg.DataDir, "events.json"))
+	if err := m.installPlugins(); err != nil {
+		log.Printf("cannot install streamlink plugins: %v", err)
+		m.elog.Add(Channel{}, "system", "error", "cannot install streamlink plugins (Patreon will not work)", err.Error())
+	}
 	m.cnt = NewCounters()
 	m.gotify = NewGotify(st.Settings)
 	m.notes.sink = func(n Notification) {
@@ -327,7 +331,7 @@ func (m *Manager) ForceCheck(id string) {
 // -------------------------------------------------------- streamlink args
 
 var authHints = []string{"401", "403", "unauthorized", "forbidden", "login", "log in", "sign in",
-	"authenticat", "oauth", "token", "members-only", "members only", "subscriber", "age-restricted", "age restricted"}
+	"authenticat", "oauth", "token", "members-only", "members only", "subscriber", "age-restricted", "age restricted", "no access"}
 
 func looksLikeAuthError(s string) bool {
 	s = strings.ToLower(s)
@@ -349,6 +353,9 @@ func (m *Manager) authActive(ch Channel) bool {
 	plugin := ch.Plugin
 	if plugin == "" {
 		plugin = detectPlatform(ch.URL)
+	}
+	if plugin == "patreon" {
+		return m.patreonSession(ch) != ""
 	}
 	if ch.HasCookies || st.HasCookies || ch.Email != "" {
 		return true
@@ -409,10 +416,21 @@ func (m *Manager) buildArgs(ch Channel) ([]string, func(), error) {
 		}
 	}
 
+	if plugin == "patreon" { // our own plugin, see plugins.go
+		args = append(args, "--plugin-dir", m.pluginDir())
+		if sid := m.patreonSession(ch); sid != "" {
+			secret = append(secret, "patreon-session-id="+sid)
+		}
+	}
+
 	// Cookies: streamlink has no cookies.txt option, so the Netscape file is
 	// converted to --http-cookie entries (only those matching the host).
+	// Not for Patreon: these cookies go to every host, and session_id must not
+	// reach the video CDN (the plugin sends it to patreon.com only).
 	cpath := ""
-	if ch.HasCookies {
+	if plugin == "patreon" {
+		// handled above
+	} else if ch.HasCookies {
 		cpath = cookiePath(m.cfg.DataDir, ch.ID)
 	} else if st.HasCookies {
 		cpath = cookiePath(m.cfg.DataDir, "global")
@@ -429,7 +447,7 @@ func (m *Manager) buildArgs(ch Channel) ([]string, func(), error) {
 		}
 	}
 
-	if ch.Email != "" && plugin != "" {
+	if ch.Email != "" && plugin != "" && plugin != "patreon" { // the Patreon plugin has no such options
 		secret = append(secret, plugin+"-email="+ch.Email)
 		if ch.Password != "" {
 			secret = append(secret, plugin+"-password="+ch.Password)
@@ -494,6 +512,7 @@ func (m *Manager) check(ctx context.Context, ch Channel) CheckResult {
 		if msg == "" {
 			msg = "unexpected streamlink output"
 		}
+		msg = redactSecrets(msg) // argument errors quote the options, secrets included
 		return CheckResult{Error: msg, AuthError: looksLikeAuthError(msg)}
 	}
 	res := CheckResult{Plugin: j.Plugin, Title: j.Metadata.Title}
@@ -676,6 +695,7 @@ func (m *Manager) finishRecording(ch Channel, rec *Rec, werr error, output strin
 		if msg == "" {
 			msg = werr.Error()
 		}
+		msg = redactSecrets(msg)
 		rt.Error = msg
 		rt.Status = StatusError
 		if looksLikeAuthError(msg) {

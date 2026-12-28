@@ -96,6 +96,11 @@ func streamerFromURL(raw string) string {
 	if err != nil {
 		return "stream"
 	}
+	if detectPlatform(raw) == "patreon" {
+		if c := patreonCreator(u); c != "" {
+			return c
+		}
+	}
 	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
 	for i := len(segs) - 1; i >= 0; i-- {
 		s := strings.TrimPrefix(segs[i], "@")

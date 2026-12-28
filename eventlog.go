@@ -90,7 +90,7 @@ func (l *EventLog) Flush() {
 
 func (l *EventLog) Close() { close(l.stop); l.Flush() }
 
-var secretRe = regexp.MustCompile(`(?i)\b(token|access_token|oauth_token|sig|signature|key|apikey|auth|authorization|password|passwd|pass|secret|cookie)=([^&\s"']+)`)
+var secretRe = regexp.MustCompile(`(?i)\b(session[-_]id|token|access_token|oauth_token|sig|signature|key|apikey|auth|authorization|password|passwd|pass|secret|cookie)=([^&\s"']+)`)
 var bearerRe = regexp.MustCompile(`(?i)\b(oauth|bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`)
 
 // redactSecrets hides credentials that tools sometimes echo (query strings, headers).
