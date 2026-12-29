@@ -38,7 +38,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           flag=""; case "$GITHUB_REF_NAME" in *-*) flag="--prerelease" ;; esac
-          # notes come from the matching CHANGELOG.md section, if there is one
-          awk -v h="## $GITHUB_REF_NAME" '$0 == h {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          # notes come from the matching CHANGELOG.md section, if there is one (a beta uses the section of its version)
+          awk -v v="${GITHUB_REF_NAME%%-*}" '$1 == "##" && $2 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
           if grep -q '[^[:space:]]' notes.md; then set -- --notes-file notes.md; else set -- --generate-notes; fi
           gh release create "$GITHUB_REF_NAME" dist/* $flag "$@"
