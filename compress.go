@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -64,7 +65,7 @@ func (m *Manager) jobBusy(name string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, j := range m.jobs {
-		if (j.Status == "running" || j.Status == "queued") && j.Input == name {
+		if (j.Status == "running" || j.Status == "queued") && (j.Input == name || slices.Contains(j.sources, name)) {
 			return true
 		}
 	}
@@ -141,7 +142,11 @@ func (m *Manager) startCompress(ref string, o CompressOpts) (*Job, error) {
 
 // finishCompress applies the "replace original" choice once the encode succeeded.
 func (m *Manager) finishCompress(j *Job, ref, in, outRef, out string, o CompressOpts) {
+	moveChatToResult := func(cp bool) {
+		moveChat(filepath.Dir(in), filepath.Base(in), filepath.Dir(out), filepath.Base(out), cp)
+	}
 	if !o.Replace {
+		moveChatToResult(true)
 		return
 	}
 	fi, e1 := os.Stat(in)
@@ -166,6 +171,7 @@ func (m *Manager) finishCompress(j *Job, ref, in, outRef, out string, o Compress
 		return
 	}
 	if os.Remove(in) == nil {
+		moveChatToResult(false)
 		m.meta.remove(ref)
 	}
 }

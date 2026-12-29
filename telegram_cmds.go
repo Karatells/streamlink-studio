@@ -305,13 +305,12 @@ func (t *Telegram) deleteRecording(name string) error {
 	if !safeRecordingName(name) {
 		return fmt.Errorf("invalid file name")
 	}
-	if t.a.m.ActiveFile(name) {
-		return fmt.Errorf("file is being recorded")
-	}
-	if err := os.Remove(filepath.Join(t.a.m.cfg.RecDir, name)); err != nil && !os.IsNotExist(err) {
+	if err := t.a.m.busyErr(name); err != nil {
 		return err
 	}
-	t.a.m.meta.remove(name)
+	if err := t.a.m.removeRecording(name); err != nil {
+		return err
+	}
 	t.a.m.elog.Add(Channel{}, "system", "info", "recording deleted from Telegram: "+name, "")
 	return nil
 }

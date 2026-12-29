@@ -190,6 +190,19 @@ async function refresh() {
 
 /* -------------------------------------------------------------- modal */
 let modalCleanup = null;
+
+/* Unsaved changes: a form is dirty when its fields differ from what was rendered. */
+let modalDirty = null, pageDirty = null; // () => boolean, set while an editable form is on screen
+function trackForm(root, extra) {
+  const snap = () => JSON.stringify($$('input:not([type=file]), select, textarea', root)
+    .map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
+  const before = snap();
+  return () => root.isConnected && (snap() !== before || !!extra?.());
+}
+const confirmDiscard = (...checks) => !checks.some((dirty) => dirty?.()) || confirm(t('unsaved_confirm'));
+const dismissModal = () => { if (confirmDiscard(modalDirty)) closeModal(); };
+window.addEventListener('beforeunload', (e) => { if (modalDirty?.() || pageDirty?.()) { e.preventDefault(); e.returnValue = ''; } });
+
 function openModal({ title, body, footer, wide, onClose }) {
   closeModal();
   const root = $('#modal-root');
@@ -199,16 +212,17 @@ function openModal({ title, body, footer, wide, onClose }) {
   const overlay = $('.overlay', root);
   let downOnOverlay = false;
   overlay.addEventListener('mousedown', (e) => (downOnOverlay = e.target === overlay));
-  overlay.addEventListener('click', (e) => { if (e.target === overlay && downOnOverlay) closeModal(); });
-  $$('[data-close]', root).forEach((b) => b.addEventListener('click', closeModal));
+  overlay.addEventListener('click', (e) => { if (e.target === overlay && downOnOverlay) dismissModal(); });
+  $$('[data-close]', root).forEach((b) => b.addEventListener('click', dismissModal));
   modalCleanup = onClose || null;
   return $('.modal', root);
 }
 function closeModal() {
   if (modalCleanup) { try { modalCleanup(); } catch { /* ignore */ } modalCleanup = null; }
+  modalDirty = null;
   $('#modal-root').innerHTML = '';
 }
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') dismissModal(); });
 
 /* ------------------------------------------------------ channels view */
 function statusBadge(ch) {
@@ -342,6 +356,7 @@ function channelModal(ch) {
     $('#cookie-rm', m).hidden = !has;
   };
   syncUI();
+  modalDirty = trackForm(m, () => cookiesAction !== null);
   $('#f-url', m).addEventListener('input', syncUI);
   $$('input[name=authmode]', m).forEach((r) => r.addEventListener('change', syncUI));
   $('#cookie-up', m).onclick = () => $('#cookie-file', m).click();
@@ -1032,7 +1047,7 @@ function filesView() {
     const dl = e.dir ? `api/files/zip?path=${enc(e.path)}` : `api/files/download/${encPath(e.path)}`;
     return `<div class="fm-row${on ? ' selected' : ''}" draggable="true" data-p="${esc(e.path)}" ${e.dir ? 'data-drop="' + esc(e.path) + '"' : ''}>
       <input type="checkbox" data-sel="${esc(e.path)}" aria-label="${esc(t('rec_select'))}" ${on ? 'checked' : ''}>
-      <button class="fm-name" data-open="${esc(e.path)}">${e.media ? thumbHtml(ref(e.path), fileIcon(e)) : `<span class="fm-ic">${fileIcon(e)}</span>`}<span class="nm">${esc(e.name)}</span></button>
+      <button class="fm-name" data-open="${esc(e.path)}">${e.media ? thumbHtml(ref(e.path), fileIcon(e)) : `<span class="fm-ic">${fileIcon(e)}</span>`}<span class="nm" title="${esc(e.name)}">${esc(e.name)}</span></button>
       <span class="fm-meta muted small">${meta}</span>
       <span class="actions fm-act">
         ${e.media ? `<button class="btn sm" data-a="play" data-p="${esc(e.path)}" title="${esc(t('rec_play'))}">▶</button><button class="btn sm" data-a="trim" data-p="${esc(e.path)}" title="${esc(t('rec_trim'))}">✂</button>${(e.chat || []).length ? `<button class="btn sm" data-a="chat" data-p="${esc(e.path)}" title="${esc(t('chat_open'))}">💬</button>` : ''}${(e.chat || []).includes('jsonl') ? `<button class="btn sm" data-a="moments" data-p="${esc(e.path)}" title="${esc(t('mom_title'))}">⚡</button>` : ''}` : ''}
@@ -1307,6 +1322,7 @@ function settingsView(tab) {
         </div>
       </fieldset>${saveBar}`;
       save(() => ({ chat_all: $('#s-chatall').checked, chat_formats: $$('#s-chatfmt [data-f]').filter((c) => c.checked).map((c) => c.dataset.f), compress_codec: v('#s-ccodec'), compress_level: v('#s-clevel'), compress_height: parseInt(v('#s-cheight'), 10) || 0, compress_auto_days: parseInt(v('#s-cdays'), 10) || 0, default_quality: v('#s-q'), default_interval: parseInt(v('#s-iv'), 10) || 60, default_template: v('#s-tpl'), remux_after: $('#s-remux').checked }));
+      pageDirty = trackForm(body);
     } else if (tab === 'auth') {
       body.innerHTML = `<fieldset class="card"><legend>${esc(t('set_global_auth'))}</legend>
         <div class="field"><label>${esc(t('set_twitch_token'))}</label>
@@ -1325,16 +1341,17 @@ function settingsView(tab) {
       </fieldset>${saveBar}`;
       save(() => { const b = { proxy: v('#s-proxy') }; if (v('#s-token')) b.twitch_token = v('#s-token'); if (v('#s-patreon')) b.patreon_session = v('#s-patreon'); return b; });
       const clr = $('#s-token-clear');
-      if (clr) clr.onclick = guard(async () => { await api('PUT', '/settings', { twitch_token: '' }); reload(); });
+      if (clr) clr.onclick = guard(async () => { if (!confirmDiscard(pageDirty)) return; await api('PUT', '/settings', { twitch_token: '' }); reload(); });
       const pclr = $('#s-patreon-clear');
-      if (pclr) pclr.onclick = guard(async () => { await api('PUT', '/settings', { patreon_session: '' }); reload(); });
-      $('#s-ck-up').onclick = () => $('#s-ck-file').click();
+      if (pclr) pclr.onclick = guard(async () => { if (!confirmDiscard(pageDirty)) return; await api('PUT', '/settings', { patreon_session: '' }); reload(); });
+      $('#s-ck-up').onclick = () => { if (confirmDiscard(pageDirty)) $('#s-ck-file').click(); };
       $('#s-ck-file').onchange = guard(async (e) => {
         const f = e.target.files[0];
         if (f) { await api('PUT', '/settings/cookies', await f.text(), true); toast(t('saved')); reload(); }
       });
       const rm = $('#s-ck-rm');
-      if (rm) rm.onclick = guard(async () => { await api('DELETE', '/settings/cookies'); reload(); });
+      if (rm) rm.onclick = guard(async () => { if (!confirmDiscard(pageDirty)) return; await api('DELETE', '/settings/cookies'); reload(); });
+      pageDirty = trackForm(body);
     } else {
       const tool = (name, x) => `<span class="badge ${x.found ? 'ok' : 'error'}">${esc(name)}: ${x.found ? esc(t('tool_found')) + ' — ' + esc(x.version || '') : esc(t('tool_missing'))}</span>`;
       body.innerHTML = `<fieldset class="card"><legend>${esc(t('set_tools'))}</legend>
@@ -1345,6 +1362,7 @@ function settingsView(tab) {
         </div><div class="muted small">${esc(t('set_tools_hint'))}</div>
       </fieldset><div class="row">${'<button class="btn primary" id="s-save">' + esc(t('save')) + '</button>'}</div>`;
       save(() => ({ streamlink_bin: v('#s-sl'), ffmpeg_bin: v('#s-ff') }));
+      pageDirty = trackForm(body);
     }
   })().catch((e) => toast(e.message, true));
   return view;
@@ -1408,6 +1426,7 @@ function notificationsTab(body, alive) {
   });
   const clr = $('#g-token-clear');
   if (clr) clr.onclick = guard(async () => {
+    if (!confirmDiscard(pageDirty)) return;
     settings = await api('PUT', '/settings', { gotify_on: false, gotify_token: '' });
     toast(t('saved')); notificationsTab(body, alive);
   });
@@ -1416,6 +1435,7 @@ function notificationsTab(body, alive) {
     await api('POST', '/gotify/test', { url: b.gotify_url, token: b.gotify_token, lang: b.gotify_lang });
     toast(t('gotify_test_ok')); status();
   });
+  pageDirty = trackForm(body);
 }
 
 /* Settings → Telegram: bot token, allow-list, control switch, notification types */
@@ -1466,6 +1486,7 @@ function ftpTab(body, alive) {
     toast(t('saved')); ftpTab(body, alive);
     setTimeout(status, 2500);
   });
+  pageDirty = trackForm(body);
 }
 
 function storageTab(body, alive) {
@@ -1516,6 +1537,7 @@ function storageTab(body, alive) {
     toast(t('stor_done', { count: r.deleted, size: fmtSize(r.freed) }));
     storageTab(body, alive);
   });
+  pageDirty = trackForm(body);
 }
 
 function telegramTab(body, alive) {
@@ -1582,6 +1604,7 @@ function telegramTab(body, alive) {
   });
   const clr = $('#tg-token-clear');
   if (clr) clr.onclick = guard(async () => {
+    if (!confirmDiscard(pageDirty)) return;
     settings = await api('PUT', '/settings', { telegram_on: false, telegram_token: '' });
     toast(t('saved')); telegramTab(body, alive);
   });
@@ -1591,6 +1614,7 @@ function telegramTab(body, alive) {
     if (r.failed_to.length) m += t('tgs_test_fail', { ids: r.failed_to.join(', ') });
     toast(m, r.failed_to.length > 0); status();
   });
+  pageDirty = trackForm(body);
 }
 
 /* Settings → System: health checks + monitoring (Prometheus / Grafana) */
@@ -1676,7 +1700,7 @@ function logTab(body, alive) {
       const s = JSON.stringify(r.items);
       if (s !== sig) {
         sig = s;
-        $('#lg-list').innerHTML = r.items.length ? r.items.map((e) => `<div class="card lg ${e.level}">
+        $('#lg-list').innerHTML = r.items.length ? r.items.map((e) => `<div class="card logrow ${e.level}">
           <div class="lg-head"><span>${LV[e.level] || ''}</span>${e.platform ? platformBadge(e.platform) : ''}<b>${esc(e.channel || t('log_system'))}</b>
             <span class="grow"></span><span class="muted small">${esc(new Date(e.last || e.time).toLocaleString())}</span></div>
           <div class="lg-msg">${esc(e.msg)}${e.count > 1 ? ` <span class="badge">×${e.count}</span>` : ''}</div>
@@ -1955,7 +1979,10 @@ function notificationsView() {
 
 /* -------------------------------------------------------------- router */
 const views = { channels: channelsView, recordings: (a) => recordingsView(a), saved: filesView, settings: settingsView, notifications: notificationsView };
+let shownHash = location.hash;
 function route() {
+  shownHash = location.hash;
+  pageDirty = null;
   const m = location.hash.match(/^#\/(\w+)(?:\/(\w+))?/) || [];
   const name = m[1];
   const key = views[name] ? name : 'channels';
@@ -1966,7 +1993,10 @@ function route() {
   current = views[key](m[2]);
   if (current.update) current.update();
 }
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => {
+  if (confirmDiscard(modalDirty, pageDirty)) route();
+  else history.replaceState(null, '', shownHash || '#/channels'); // stay on the page with the changes
+});
 
 /* ---------------------------------------------------------------- init */
 (async function init() {
@@ -1975,7 +2005,7 @@ window.addEventListener('hashchange', route);
   fallback = await loadLocale(defaultLanguage);
   const sel = $('#lang');
   sel.innerHTML = languages.map((l) => `<option value="${l.code}">${esc(l.name)}</option>`).join('');
-  sel.onchange = () => setLang(sel.value);
+  sel.onchange = () => { if (confirmDiscard(modalDirty, pageDirty)) setLang(sel.value); else sel.value = lang; };
   $('#theme').onclick = () => {
     const cur = localStorage.getItem('theme') || 'dark';
     localStorage.setItem('theme', THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);

@@ -13,7 +13,7 @@ First stable release.
 ### Library
 - Recordings grouped by day or streamer, in-browser player, preview thumbnails, bulk actions
 - Saved: a file manager with folders, upload, move, copy and ZIP download, also available over FTP / FTPS
-- Trim, merge, convert to MP4 and compress (H.264 / H.265)
+- Trim, merge, convert to MP4 and compress (H.264 / H.265); merged and compressed videos keep their chat
 - Smart moments: clip suggestions from chat activity
 - Storage quotas and automatic cleanup
 

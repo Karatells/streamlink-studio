@@ -55,19 +55,23 @@ func (r CleanupRules) any() bool {
 	return r.Days > 0 || r.MaxGB > 0 || (r.MinFreeGB > 0 && r.Action == "clean")
 }
 
-// busyFile: being recorded, or read / written by a running job.
-func (m *Manager) busyFile(name string) bool {
-	if m.ActiveFile(name) {
-		return true
+// busyFile: being recorded, or read / written by a running or queued job.
+func (m *Manager) busyFile(ref string) bool { return m.busyErr(ref) != nil }
+
+// busyErr explains why a file (or a folder with such a file inside) must not be
+// deleted or moved right now; nil = it is free.
+func (m *Manager) busyErr(ref string) error {
+	if m.ActiveFile(ref) {
+		return &httpError{409, "file is being recorded"}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, j := range m.jobs {
-		if (j.Status == "running" || j.Status == "queued") && (j.Input == name || j.Output == name) {
-			return true
+		if j.uses(ref) {
+			return &httpError{409, "file is being processed"}
 		}
 	}
-	return false
+	return nil
 }
 
 // PlanCleanup works out which recordings the rules would delete right now.

@@ -944,8 +944,8 @@ func (a *API) deleteRec(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if a.m.ActiveFile(filepath.Base(p)) {
-		writeErr(w, &httpError{409, "file is being recorded"})
+	if err := a.m.busyErr(filepath.Base(p)); err != nil {
+		writeErr(w, err)
 		return
 	}
 	if err := a.m.removeRecording(filepath.Base(p)); err != nil {
@@ -981,7 +981,7 @@ func (a *API) recNames(names []string) ([]string, error) {
 	return out, nil
 }
 
-// bulkDeleteRecs deletes several recordings; files that are being recorded are skipped.
+// bulkDeleteRecs deletes several recordings; files that are being recorded or processed are skipped.
 func (a *API) bulkDeleteRecs(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Names []string `json:"names"`
@@ -997,7 +997,7 @@ func (a *API) bulkDeleteRecs(w http.ResponseWriter, r *http.Request) {
 	}
 	deleted, failed := []string{}, []string{}
 	for _, n := range names {
-		if a.m.ActiveFile(n) {
+		if a.m.busyFile(n) {
 			failed = append(failed, n)
 			continue
 		}

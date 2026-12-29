@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -136,10 +137,12 @@ func hasSiblingVideo(dir, videoName string) bool {
 }
 
 // moveChat moves (or copies) a video's chat files next to its new location.
+// They are copied anyway while another video in srcDir still uses them.
 func moveChat(srcDir, srcName, dstDir, dstName string, cp bool) {
 	if !isMediaFile(srcName) {
 		return
 	}
+	cp = cp || hasSiblingVideo(srcDir, srcName)
 	for _, f := range chatFiles(srcDir, srcName) {
 		src := filepath.Join(srcDir, chatName(chatStem(srcName), f))
 		dst := filepath.Join(dstDir, chatName(chatStem(dstName), f))
@@ -342,6 +345,131 @@ func writeSRT(w io.Writer, msgs []ChatMsg) error {
 		}
 	}
 	return nil
+}
+
+// ------------------------------------------------------------------ merging
+
+var (
+	chatTxtTime = regexp.MustCompile(`^\[(\d+):(\d\d):(\d\d)\]`)
+	chatSrtTime = regexp.MustCompile(`^(\d+):(\d\d):(\d\d),(\d{3}) --> (\d+):(\d\d):(\d\d),(\d{3})\s*$`)
+)
+
+// mergeChats joins the chat files of merged videos into chat files for the
+// result: times are shifted by where each video starts in it (seconds). A format
+// is written when at least one source has it. Existing files are not replaced.
+func mergeChats(videos []string, starts []float64, result string) error {
+	for _, f := range chatFormats {
+		var buf bytes.Buffer
+		found, srtN := false, 0
+		for i, v := range videos {
+			b, err := os.ReadFile(filepath.Join(filepath.Dir(v), chatName(chatStem(filepath.Base(v)), f)))
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			switch f {
+			case "txt":
+				shiftChatTxt(&buf, b, starts[i], !found)
+			case "jsonl":
+				shiftChatJSONL(&buf, b, starts[i])
+			case "srt":
+				srtN = shiftChatSRT(&buf, b, starts[i], srtN)
+			}
+			found = true
+		}
+		if !found {
+			continue
+		}
+		dst := filepath.Join(filepath.Dir(result), chatName(chatStem(filepath.Base(result)), f))
+		out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
+		if err != nil {
+			return err
+		}
+		_, err = out.Write(buf.Bytes())
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			_ = os.Remove(dst)
+			return err
+		}
+	}
+	return nil
+}
+
+func atoiAll(parts []string) []int {
+	out := make([]int, len(parts))
+	for i, p := range parts {
+		out[i], _ = strconv.Atoi(p)
+	}
+	return out
+}
+
+// shiftChatTxt keeps the "#" header of the first file only.
+func shiftChatTxt(w *bytes.Buffer, b []byte, by float64, header bool) {
+	inHeader := true
+	for _, l := range strings.SplitAfter(string(b), "\n") {
+		if inHeader && (strings.HasPrefix(l, "#") || strings.TrimSpace(l) == "") {
+			if header {
+				w.WriteString(l)
+			}
+			continue
+		}
+		inHeader = false
+		if m := chatTxtTime.FindStringSubmatch(l); m != nil {
+			n := atoiAll(m[1:])
+			l = "[" + fmtOffset(float64(n[0]*3600+n[1]*60+n[2])+by) + "]" + l[len(m[0]):]
+		}
+		w.WriteString(l)
+	}
+	endLine(w)
+}
+
+func shiftChatJSONL(w *bytes.Buffer, b []byte, by float64) {
+	for _, l := range bytes.SplitAfter(b, []byte("\n")) {
+		var c ChatMsg
+		if json.Unmarshal(l, &c) != nil {
+			w.Write(l)
+			continue
+		}
+		c.Offset += by
+		if j, err := json.Marshal(c); err == nil {
+			w.Write(append(j, '\n'))
+		}
+	}
+	endLine(w)
+}
+
+// shiftChatSRT renumbers the subtitles after the n already written; returns the new count.
+func shiftChatSRT(w *bytes.Buffer, b []byte, by float64, n int) int {
+	lines := strings.SplitAfter(string(b), "\n")
+	d := time.Duration(by * float64(time.Second))
+	for i, l := range lines {
+		if m := chatSrtTime.FindStringSubmatch(l); m != nil {
+			v := atoiAll(m[1:])
+			at := func(k int) string {
+				return srtTime(d + time.Duration(((v[k]*60+v[k+1])*60+v[k+2])*1000+v[k+3])*time.Millisecond)
+			}
+			w.WriteString(at(0) + " --> " + at(4) + "\n")
+			continue
+		}
+		if i+1 < len(lines) && chatSrtTime.MatchString(lines[i+1]) { // the number above the times
+			n++
+			fmt.Fprintf(w, "%d\n", n)
+			continue
+		}
+		w.WriteString(l)
+	}
+	endLine(w)
+	return n
+}
+
+func endLine(w *bytes.Buffer) {
+	if b := w.Bytes(); len(b) > 0 && b[len(b)-1] != '\n' {
+		w.WriteByte('\n')
+	}
 }
 
 // ------------------------------------------------------------------ recorder

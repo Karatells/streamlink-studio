@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,18 @@ type Job struct {
 	Progress float64   `json:"progress"` // 0..1, -1 = unknown
 	Error    string    `json:"error,omitempty"`
 	Started  time.Time `json:"started"`
+
+	sources []string // every input file, when there are several (merge)
+}
+
+// uses reports whether an unfinished job reads or writes the file ref, or a
+// file inside it when ref is a folder.
+func (j *Job) uses(ref string) bool {
+	if j.Status != "running" && j.Status != "queued" {
+		return false
+	}
+	hit := func(f string) bool { return f == ref || strings.HasPrefix(f, ref+"/") }
+	return hit(j.Input) || hit(j.Output) || slices.ContainsFunc(j.sources, hit)
 }
 
 // refLabel is the file name of a ref (job notifications show names, not paths).
@@ -369,24 +382,35 @@ func (m *Manager) Merge(items []RecInfo, deleteSources bool, dest *string) (*Job
 		label = fmt.Sprintf("%s +%d", names[0], len(names)-1)
 	}
 	j := m.newJob("merge", label, outRef)
+	m.setJob(j, func(j *Job) { j.sources = names })
 	snap := *j
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
 		defer os.Remove(list.Name())
 		var total float64
-		for _, p := range paths {
+		starts := make([]float64, len(paths)) // where each source begins in the result
+		for i, p := range paths {
+			starts[i] = total
 			total += m.probeDuration(p)
 		}
 		if err := m.runFFmpeg(j, args, "", total); err != nil {
 			m.meta.remove(outRef)
 			return
 		}
+		chatErr := mergeChats(paths, starts, out)
+		if chatErr != nil {
+			m.elog.Add(Channel{}, "job", "warn", "chat files could not be merged, the originals are kept: "+outName, chatErr.Error())
+		}
 		if deleteSources { // only after a successful merge
 			var gone []string
 			for i, n := range names {
-				if !m.ActiveFile(n) && os.Remove(paths[i]) == nil {
-					gone = append(gone, n)
+				if m.busyFile(n) || os.Remove(paths[i]) != nil {
+					continue
+				}
+				gone = append(gone, n)
+				if chatErr == nil {
+					removeChat(filepath.Dir(paths[i]), filepath.Base(paths[i]))
 				}
 			}
 			m.meta.remove(gone...)

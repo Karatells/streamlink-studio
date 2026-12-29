@@ -478,6 +478,9 @@ func (m *Manager) RenameSaved(rel, newName string) (string, error) {
 	if dst == src {
 		return rel, nil
 	}
+	if err := m.busyErr(savedPrefix + rel); err != nil {
+		return "", err
+	}
 	if exists(dst) && !strings.EqualFold(filepath.Base(src), newName) { // case-only renames are fine
 		return "", &httpError{409, "a file or folder with this name already exists"}
 	}
@@ -555,6 +558,12 @@ func (m *Manager) transferSaved(paths []string, dest string, cp bool) (*OpResult
 			res.Done = append(res.Done, MoveResult{rel, rel})
 			continue
 		}
+		if !cp {
+			if err := m.busyErr(savedPrefix + rel); err != nil {
+				fail(p, err)
+				continue
+			}
+		}
 		name := uniqueTarget(dstDir, filepath.Base(src), fi.IsDir())
 		dst := filepath.Join(dstDir, name)
 		newRel := name
@@ -614,6 +623,9 @@ func (m *Manager) DeleteSaved(paths []string) *OpResult {
 			err = errBad("invalid path")
 		}
 		if err == nil {
+			err = m.busyErr(savedPrefix + rel)
+		}
+		if err == nil {
 			if fi, e := os.Lstat(abs); e == nil {
 				err = os.RemoveAll(abs)
 				if err == nil && !fi.IsDir() {
@@ -647,13 +659,10 @@ func (m *Manager) SaveRecordings(names []string, dest string) (*OpResult, error)
 	res := &OpResult{Done: []MoveResult{}, Failed: []FailResult{}}
 	for _, n := range names {
 		var err error
-		switch {
-		case !safeRecordingName(n):
+		if !safeRecordingName(n) {
 			err = errBad("invalid file name")
-		case m.ActiveFile(n):
-			err = &httpError{409, "file is being recorded"}
-		case m.jobBusy(n):
-			err = &httpError{409, "file is being processed"}
+		} else {
+			err = m.busyErr(n)
 		}
 		if err == nil {
 			src := filepath.Join(m.cfg.RecDir, n)
@@ -695,6 +704,9 @@ func (m *Manager) RestoreRecordings(paths []string) *OpResult {
 			if fi, e := os.Lstat(src); e != nil || !fi.Mode().IsRegular() {
 				err = &httpError{404, "file not found"}
 			}
+		}
+		if err == nil {
+			err = m.busyErr(savedPrefix + rel)
 		}
 		if err == nil {
 			name := uniqueName(m.cfg.RecDir, filepath.Base(src))
@@ -771,8 +783,14 @@ func (m *Manager) MoveRenameSaved(srcRel, dstRel string) error {
 	if fi.IsDir() && within(src, dst) {
 		return errBad("cannot put a folder into itself")
 	}
+	if err := m.busyErr(savedPrefix + srcRel); err != nil {
+		return err
+	}
 	if err := moveEntry(src, dst); err != nil {
 		return err
+	}
+	if !fi.IsDir() {
+		moveChat(filepath.Dir(src), filepath.Base(src), filepath.Dir(dst), filepath.Base(dst), false)
 	}
 	m.rekey(fi.IsDir(), savedPrefix+srcRel, savedPrefix+dstRel)
 	m.lib.invalidate()
