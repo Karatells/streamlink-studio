@@ -11,6 +11,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/i18n"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 // Gotify delivery: every recorded notification (independent of the in-app mute
@@ -19,7 +23,7 @@ import (
 const gotifyQueue = 64
 
 type Gotify struct {
-	settings func() Settings
+	settings func() store.Settings
 	client   *http.Client
 	q        chan Notification
 	retryGap time.Duration
@@ -32,7 +36,7 @@ type Gotify struct {
 	lastAt  time.Time
 }
 
-func NewGotify(settings func() Settings) *Gotify {
+func NewGotify(settings func() store.Settings) *Gotify {
 	g := &Gotify{settings: settings, client: &http.Client{Timeout: 10 * time.Second},
 		q: make(chan Notification, gotifyQueue), retryGap: 2 * time.Second}
 	go g.worker()
@@ -40,7 +44,7 @@ func NewGotify(settings func() Settings) *Gotify {
 }
 
 // gotifyTypeOn: nil (never configured) means every type.
-func gotifyTypeOn(s Settings, typ string) bool {
+func gotifyTypeOn(s store.Settings, typ string) bool {
 	if s.GotifyTypes == nil {
 		return true
 	}
@@ -114,7 +118,7 @@ func cleanGotifyURL(raw string) (string, error) {
 	return raw, nil
 }
 
-func (g *Gotify) post(s Settings, title, msg string, prio int) error {
+func (g *Gotify) post(s store.Settings, title, msg string, prio int) error {
 	base, err := cleanGotifyURL(s.GotifyURL)
 	if err != nil {
 		return fmt.Errorf("%w: %v", errGotifyPermanent, err)
@@ -153,8 +157,8 @@ func (g *Gotify) render(lang string, n Notification) (title, msg string) {
 }
 
 // Test sends a message synchronously with the given (possibly unsaved) settings.
-func (g *Gotify) Test(s Settings) error {
-	err := g.post(s, "Streamlink Studio", locs.Tr(s.GotifyLang, "gotify_test_msg"), 4)
+func (g *Gotify) Test(s store.Settings) error {
+	err := g.post(s, "Streamlink Studio", i18n.Default.Tr(s.GotifyLang, "gotify_test_msg"), 4)
 	g.record(err)
 	return err
 }
@@ -175,7 +179,7 @@ func (g *Gotify) Status() map[string]any {
 // ------------------------------------------------------------ HTTP
 
 func (a *API) gotifyStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, a.m.gotify.Status())
+	httpx.WriteJSON(w, 200, a.m.gotify.Status())
 }
 
 // gotifyTest sends a test message using the posted values, falling back to the
@@ -186,8 +190,8 @@ func (a *API) gotifyTest(w http.ResponseWriter, r *http.Request) {
 		Token *string `json:"token"`
 		Lang  *string `json:"lang"`
 	}
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	s := a.m.st.Settings()
@@ -201,16 +205,16 @@ func (a *API) gotifyTest(w http.ResponseWriter, r *http.Request) {
 		s.GotifyLang = *in.Lang
 	}
 	if _, err := cleanGotifyURL(s.GotifyURL); err != nil {
-		writeErr(w, errBad(err.Error()))
+		httpx.WriteErr(w, httpx.BadRequest(err.Error()))
 		return
 	}
 	if s.GotifyToken == "" {
-		writeErr(w, errBad("Gotify application token is empty"))
+		httpx.WriteErr(w, httpx.BadRequest("Gotify application token is empty"))
 		return
 	}
 	if err := a.m.gotify.Test(s); err != nil {
-		writeErr(w, httpErr(502, err.Error()))
+		httpx.WriteErr(w, httpx.NewError(502, err.Error()))
 		return
 	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
 }

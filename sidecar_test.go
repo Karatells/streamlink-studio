@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
 )
 
 func writeFile(t *testing.T, path, body string) {
@@ -36,7 +38,7 @@ func TestTelegramDeleteRemovesChat(t *testing.T) {
 	if err := api.tg.deleteRecording("a.mp4"); err != nil {
 		t.Fatal(err)
 	}
-	if exists(filepath.Join(rec, "a.mp4")) || exists(filepath.Join(rec, "a.chat.txt")) {
+	if fsutil.Exists(filepath.Join(rec, "a.mp4")) || fsutil.Exists(filepath.Join(rec, "a.chat.txt")) {
 		t.Fatal("the video and its chat must be gone")
 	}
 }
@@ -53,7 +55,7 @@ func TestFTPRenameMovesChat(t *testing.T) {
 	}
 	f.want(350, "RNFR a.mp4")
 	f.want(250, "RNTO Dir/b.mp4")
-	if !exists(filepath.Join(saved, "Dir", "b.chat.txt")) || exists(filepath.Join(saved, "a.chat.txt")) {
+	if !fsutil.Exists(filepath.Join(saved, "Dir", "b.chat.txt")) || fsutil.Exists(filepath.Join(saved, "a.chat.txt")) {
 		t.Fatal("chat did not follow the renamed video")
 	}
 }
@@ -63,7 +65,7 @@ func TestMoveChatKeepsItForSibling(t *testing.T) {
 	writeFile(t, filepath.Join(d, "a.mp4"), "v") // a.ts was just moved away
 	writeFile(t, filepath.Join(d, "a.chat.txt"), "c")
 	moveChat(d, "a.ts", d2, "a.ts", false)
-	if !exists(filepath.Join(d, "a.chat.txt")) || !exists(filepath.Join(d2, "a.chat.txt")) {
+	if !fsutil.Exists(filepath.Join(d, "a.chat.txt")) || !fsutil.Exists(filepath.Join(d2, "a.chat.txt")) {
 		t.Fatal("both videos need the chat")
 	}
 }
@@ -90,8 +92,8 @@ func TestMergeJoinsChatAndRemovesSources(t *testing.T) {
 	if r := waitJob(t, a, j.ID); r.Status != "done" {
 		t.Fatalf("%+v", r)
 	}
-	waitFor(t, "sources to be removed", func() bool { return !exists(filepath.Join(rec, "two.chat.srt")) })
-	if got := chatFilesIn(rec); len(got) != 3 || exists(filepath.Join(rec, "one.mp4")) {
+	waitFor(t, "sources to be removed", func() bool { return !fsutil.Exists(filepath.Join(rec, "two.chat.srt")) })
+	if got := chatFilesIn(rec); len(got) != 3 || fsutil.Exists(filepath.Join(rec, "one.mp4")) {
 		t.Fatalf("only the merged chat may remain: %v", got)
 	}
 	stem := filepath.Join(rec, chatStem(j.Output))
@@ -137,13 +139,13 @@ func TestCompressCarriesChat(t *testing.T) {
 		}
 	}
 	run("r.ts", true)
-	waitFor(t, "chat to move", func() bool { return exists(filepath.Join(rec, "r_compressed.chat.txt")) })
-	if exists(filepath.Join(rec, "r.ts")) || exists(filepath.Join(rec, "r.chat.txt")) {
+	waitFor(t, "chat to move", func() bool { return fsutil.Exists(filepath.Join(rec, "r_compressed.chat.txt")) })
+	if fsutil.Exists(filepath.Join(rec, "r.ts")) || fsutil.Exists(filepath.Join(rec, "r.chat.txt")) {
 		t.Fatal("the original and its chat must be gone")
 	}
 	run("k.mp4", false)
-	waitFor(t, "chat to be copied", func() bool { return exists(filepath.Join(rec, "k_compressed.chat.txt")) })
-	if !exists(filepath.Join(rec, "k.chat.txt")) {
+	waitFor(t, "chat to be copied", func() bool { return fsutil.Exists(filepath.Join(rec, "k_compressed.chat.txt")) })
+	if !fsutil.Exists(filepath.Join(rec, "k.chat.txt")) {
 		t.Fatal("the original keeps its chat")
 	}
 }

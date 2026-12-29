@@ -10,6 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
 // Job is a post-processing task (remux / trim / merge / compress) run by ffmpeg.
@@ -48,7 +53,7 @@ func (m *Manager) newJob(typ, in, out string) *Job { return m.newJobAs(typ, in, 
 
 // newJobAs creates a job; a "queued" job announces itself only when it starts.
 func (m *Manager) newJobAs(typ, in, out, status string) *Job {
-	j := &Job{ID: newID(), Type: typ, Input: in, Output: out, Status: status, Progress: -1, Started: time.Now()}
+	j := &Job{ID: store.NewID(), Type: typ, Input: in, Output: out, Status: status, Progress: -1, Started: time.Now()}
 	m.mu.Lock()
 	m.jobs = append(m.jobs, j)
 	if len(m.jobs) > 60 { // drop the oldest finished jobs
@@ -83,7 +88,7 @@ func (m *Manager) jobEvent(j *Job, typ string) {
 		m.cnt.Inc("streamlink_studio_jobs_total", "type", j.Type, "result", "done")
 	case "job_failed":
 		m.cnt.Inc("streamlink_studio_jobs_total", "type", j.Type, "result", "error")
-		m.elog.Add(Channel{}, "job", "error", j.Type+" failed: "+j.Input, p["error"])
+		m.elog.Add(store.Channel{}, "job", "error", j.Type+" failed: "+j.Input, p["error"])
 	}
 	m.notes.Notify(typ, "", p, "")
 }
@@ -134,7 +139,7 @@ func (m *Manager) runFFmpegWith(j *Job, args []string, probeInput string, expect
 	full := append([]string{"-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"}, args...)
 	cmd := exec.Command(m.ffmpegBin(), full...)
 	cmd.ExtraFiles = files
-	tail := &tailBuf{}
+	tail := &util.TailBuf{}
 	cmd.Stderr = tail
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -168,7 +173,7 @@ func (m *Manager) runFFmpegWith(j *Job, args []string, probeInput string, expect
 	if aerr := after(); err != nil || aerr != nil {
 		msg := ""
 		if err != nil {
-			msg = orDefault(lastLine(tail.String()), err.Error())
+			msg = util.OrDefault(util.LastLine(tail.String()), err.Error())
 		} else {
 			msg = aerr.Error()
 		}
@@ -186,7 +191,7 @@ func (m *Manager) runFFmpegWith(j *Job, args []string, probeInput string, expect
 // Saved tree, "" = its root) when given, otherwise next to the source ref.
 func (m *Manager) outputTarget(ref string, dest *string) (dirRef, dirAbs string, err error) {
 	if dest != nil {
-		rel, err := cleanRel(*dest)
+		rel, err := fsutil.CleanRel(*dest)
 		if err != nil {
 			return "", "", err
 		}
@@ -214,10 +219,10 @@ func (m *Manager) srcFile(ref string) (string, error) {
 		return "", err
 	}
 	if fi, err := os.Stat(in); err != nil || !fi.Mode().IsRegular() {
-		return "", httpErr(404, "file not found")
+		return "", httpx.NewError(404, "file not found")
 	}
 	if m.ActiveFile(ref) {
-		return "", httpErr(409, "file is being recorded")
+		return "", httpx.NewError(409, "file is being recorded")
 	}
 	return in, nil
 }
@@ -234,7 +239,7 @@ func (m *Manager) Convert(ref string) (*Job, error) {
 	}
 	_, name := splitRef(ref)
 	base := strings.TrimSuffix(name, filepath.Ext(name))
-	outName, err := reserveName(dirAbs, base+".mp4", ".mp4")
+	outName, err := fsutil.ReserveName(dirAbs, base+".mp4", ".mp4")
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +269,7 @@ func (m *Manager) TrimNamed(ref string, start, end float64, mode string, dest *s
 		return nil, err
 	}
 	if start < 0 || end <= start {
-		return nil, errBad("invalid range: OUT must be greater than IN")
+		return nil, httpx.BadRequest("invalid range: OUT must be greater than IN")
 	}
 	dirRef, dirAbs, err := m.outputTarget(ref, dest)
 	if err != nil {
@@ -272,7 +277,7 @@ func (m *Manager) TrimNamed(ref string, start, end float64, mode string, dest *s
 	}
 	_, name := splitRef(ref)
 	base := strings.TrimSuffix(name, filepath.Ext(name))
-	outName, err := reserveName(dirAbs, base+"_"+label+".mp4", ".mp4")
+	outName, err := fsutil.ReserveName(dirAbs, base+"_"+label+".mp4", ".mp4")
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +316,7 @@ func (m *Manager) infoFor(ref string) (RecInfo, error) {
 	}
 	fi, err := os.Stat(p)
 	if err != nil || !fi.Mode().IsRegular() {
-		return RecInfo{}, httpErr(404, "file not found: "+ref)
+		return RecInfo{}, httpx.NewError(404, "file not found: "+ref)
 	}
 	_, name := splitRef(ref)
 	channels := m.st.Channels()
@@ -327,15 +332,15 @@ func concatQuote(p string) string { return "'" + strings.ReplaceAll(p, "'", `'\'
 // the concat demuxer and stream copy - no re-encoding (async).
 func (m *Manager) Merge(items []RecInfo, deleteSources bool, dest *string) (*Job, error) {
 	if len(items) < 2 {
-		return nil, errBad("select at least two files to merge")
+		return nil, httpx.BadRequest("select at least two files to merge")
 	}
 	ext := items[0].Ext
 	for _, it := range items {
 		if it.Recording || m.ActiveFile(it.Name) {
-			return nil, httpErr(409, "a selected file is being recorded: "+it.Name)
+			return nil, httpx.NewError(409, "a selected file is being recorded: "+it.Name)
 		}
 		if it.Ext != ext {
-			return nil, errBad("all files must have the same format (" + items[0].Ext + " / " + it.Ext + ") - convert them to MP4 first")
+			return nil, httpx.BadRequest("all files must have the same format (" + items[0].Ext + " / " + it.Ext + ") - convert them to MP4 first")
 		}
 	}
 	streamer, platform := items[0].Streamer, items[0].Platform
@@ -350,8 +355,8 @@ func (m *Manager) Merge(items []RecInfo, deleteSources bool, dest *string) (*Job
 		return nil, err
 	}
 	started := items[0].Started
-	base := sanitizeFilename(streamer) + "_" + started.Format("2006-01-02_15-04-05") + "_merged"
-	outName, err := reserveName(dirAbs, base+"."+ext, "."+ext)
+	base := fsutil.Sanitize(streamer) + "_" + started.Format("2006-01-02_15-04-05") + "_merged"
+	outName, err := fsutil.ReserveName(dirAbs, base+"."+ext, "."+ext)
 	if err != nil {
 		return nil, err
 	}
@@ -412,7 +417,7 @@ func (m *Manager) Merge(items []RecInfo, deleteSources bool, dest *string) (*Job
 		}
 		chatErr := mergeChats(paths, starts, out)
 		if chatErr != nil {
-			m.elog.Add(Channel{}, "job", "warn", "chat files could not be merged, the originals are kept: "+outName, chatErr.Error())
+			m.elog.Add(store.Channel{}, "job", "warn", "chat files could not be merged, the originals are kept: "+outName, chatErr.Error())
 		}
 		if deleteSources { // only after a successful merge
 			var gone []string

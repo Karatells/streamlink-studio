@@ -4,23 +4,21 @@ import (
 	"bytes"
 	"encoding/json"
 	"image/png"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Karatells/streamlink-studio/internal/auth"
+	"github.com/Karatells/streamlink-studio/web"
 )
 
 func pwaServer(t *testing.T) http.Handler {
 	t.Helper()
 	api, _ := testAPI(t)
-	sub, err := fs.Sub(webFS, "web")
-	if err != nil {
-		t.Fatal(err)
-	}
-	auth := NewAuth("admin", "secret", t.TempDir())
-	return auth.Middleware(api.Routes(pwaHeaders(http.FileServer(http.FS(sub)))))
+	auth := auth.New("admin", "secret", t.TempDir())
+	return auth.Middleware(api.Routes(pwaHeaders(http.FileServer(http.FS(web.Files)))))
 }
 
 func get(h http.Handler, path string) *httptest.ResponseRecorder {
@@ -121,7 +119,7 @@ func TestPWAManifestIsValid(t *testing.T) {
 	}
 	// pages link the manifest
 	for _, page := range []string{"index.html", "login.html"} {
-		b, _ := fs.ReadFile(webFS, "web/"+page)
+		b, _ := web.Files.ReadFile(page)
 		if !bytes.Contains(b, []byte(`rel="manifest"`)) || !bytes.Contains(b, []byte("apple-touch-icon")) {
 			t.Fatalf("%s must link manifest and apple icon", page)
 		}
@@ -129,7 +127,7 @@ func TestPWAManifestIsValid(t *testing.T) {
 }
 
 func TestServiceWorkerNeverCachesPrivateData(t *testing.T) {
-	b, err := fs.ReadFile(webFS, "web/sw.js")
+	b, err := web.Files.ReadFile("sw.js")
 	if err != nil {
 		t.Fatal(err)
 	}

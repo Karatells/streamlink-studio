@@ -11,6 +11,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
 // Storage rules keep the recordings folder from filling the disk. They only
@@ -43,7 +48,7 @@ type CleanupRules struct {
 	Action    string `json:"min_free_action"` // warn | clean
 }
 
-func rulesFrom(s Settings) CleanupRules {
+func rulesFrom(s store.Settings) CleanupRules {
 	a := s.MinFreeAction
 	if a != "clean" {
 		a = "warn"
@@ -62,13 +67,13 @@ func (m *Manager) busyFile(ref string) bool { return m.busyErr(ref) != nil }
 // deleted or moved right now; nil = it is free.
 func (m *Manager) busyErr(ref string) error {
 	if m.ActiveFile(ref) {
-		return httpErr(409, "file is being recorded")
+		return httpx.NewError(409, "file is being recorded")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, j := range m.jobs {
 		if j.uses(ref) {
-			return httpErr(409, "file is being processed")
+			return httpx.NewError(409, "file is being processed")
 		}
 	}
 	return nil
@@ -87,7 +92,7 @@ func (m *Manager) PlanCleanup(r CleanupRules, now time.Time) CleanupPlan {
 	es, _ := os.ReadDir(m.cfg.RecDir)
 	for _, e := range es {
 		n := e.Name()
-		if e.IsDir() || !isMediaFile(n) || strings.HasPrefix(n, ".") {
+		if e.IsDir() || !fsutil.IsMedia(n) || strings.HasPrefix(n, ".") {
 			continue
 		}
 		fi, err := e.Info()
@@ -131,7 +136,7 @@ func (m *Manager) PlanCleanup(r CleanupRules, now time.Time) CleanupPlan {
 			}
 		}
 	}
-	d := statDisk(m.cfg.RecDir)
+	d := fsutil.Disk(m.cfg.RecDir)
 	if d != nil {
 		plan.FreeAfter = int64(d.Free)
 		if r.MinFreeGB > 0 && r.Action == "clean" {
@@ -167,9 +172,9 @@ func (m *Manager) removeRecording(name string) error {
 // RunCleanup deletes what the plan lists. Returns the number of files and bytes.
 func (m *Manager) RunCleanup(r CleanupRules) (int, int64) {
 	if r.MinFreeGB > 0 && r.Action == "clean" { // the trash goes before anything still in the library
-		if d := statDisk(m.cfg.RecDir); d != nil {
+		if d := fsutil.Disk(m.cfg.RecDir); d != nil {
 			if freed := m.trashForSpace(int64(r.MinFreeGB)*gib - int64(d.Free)); freed > 0 {
-				m.elog.Add(Channel{}, "cleanup", "info", "storage cleanup: trash emptied for space, "+fmtBytes(freed)+" freed", "")
+				m.elog.Add(store.Channel{}, "cleanup", "info", "storage cleanup: trash emptied for space, "+util.FormatBytes(freed)+" freed", "")
 			}
 		}
 	}
@@ -188,7 +193,7 @@ func (m *Manager) RunCleanup(r CleanupRules) (int, int64) {
 		m.lib.invalidate()
 		m.cnt.Add("streamlink_studio_cleanup_files_total", float64(n))
 		m.cnt.Add("streamlink_studio_cleanup_bytes_total", float64(size))
-		m.elog.Add(Channel{}, "cleanup", "info", fmt.Sprintf("storage cleanup: %d recordings deleted, %s freed", n, fmtBytes(size)), "")
+		m.elog.Add(store.Channel{}, "cleanup", "info", fmt.Sprintf("storage cleanup: %d recordings deleted, %s freed", n, util.FormatBytes(size)), "")
 	}
 	return n, size
 }
@@ -205,11 +210,11 @@ func (m *Manager) storageOnce() {
 	r := rulesFrom(s)
 	if s.RetainAuto && r.any() {
 		if n, size := m.RunCleanup(r); n > 0 {
-			m.notes.Notify("cleanup_done", "", map[string]string{"count": strconv.Itoa(n), "size": fmtBytes(size)}, "")
+			m.notes.Notify("cleanup_done", "", map[string]string{"count": strconv.Itoa(n), "size": util.FormatBytes(size)}, "")
 		}
 	}
 	if r.MinFreeGB > 0 {
-		if d := statDisk(m.cfg.RecDir); d != nil && int64(d.Free) < int64(r.MinFreeGB)*gib {
+		if d := fsutil.Disk(m.cfg.RecDir); d != nil && int64(d.Free) < int64(r.MinFreeGB)*gib {
 			lowNotified.Lock()
 			due := time.Since(lowNotified.at) > 6*time.Hour
 			if due {
@@ -217,7 +222,7 @@ func (m *Manager) storageOnce() {
 			}
 			lowNotified.Unlock()
 			if due {
-				m.notes.Notify("disk_low", "", map[string]string{"free": fmtBytes(int64(d.Free)), "limit": fmt.Sprintf("%d GB", r.MinFreeGB)}, "")
+				m.notes.Notify("disk_low", "", map[string]string{"free": util.FormatBytes(int64(d.Free)), "limit": fmt.Sprintf("%d GB", r.MinFreeGB)}, "")
 			}
 		}
 	}
@@ -261,16 +266,16 @@ func (a *API) cleanupPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	plan := a.m.PlanCleanup(rules, time.Now())
 	lib := a.m.library()
-	writeJSON(w, 200, map[string]any{"plan": plan, "rules": rules, "disk": statDisk(a.m.cfg.RecDir), "saved_size": lib.savedBytes, "saved_count": lib.saved})
+	httpx.WriteJSON(w, 200, map[string]any{"plan": plan, "rules": rules, "disk": fsutil.Disk(a.m.cfg.RecDir), "saved_size": lib.savedBytes, "saved_count": lib.saved})
 }
 
 // POST /api/cleanup/run applies the saved rules now.
 func (a *API) cleanupRun(w http.ResponseWriter, r *http.Request) {
 	rules := rulesFrom(a.m.st.Settings())
 	if !rules.any() {
-		writeErr(w, errBad("no cleanup rule is set"))
+		httpx.WriteErr(w, httpx.BadRequest("no cleanup rule is set"))
 		return
 	}
 	n, size := a.m.RunCleanup(rules)
-	writeJSON(w, 200, map[string]any{"deleted": n, "freed": size})
+	httpx.WriteJSON(w, 200, map[string]any{"deleted": n, "freed": size})
 }

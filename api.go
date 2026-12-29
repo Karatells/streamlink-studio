@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -15,39 +13,22 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/auth"
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/i18n"
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/util"
+	"github.com/Karatells/streamlink-studio/internal/version"
 )
 
 type API struct {
 	upd  *Updater
 	m    *Manager
-	auth *Auth
+	auth *auth.Auth
 	tg   *Telegram
 	ftp  *FTP
-}
-
-// ------------------------------------------------------------- helpers
-
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	code := http.StatusInternalServerError
-	var he *httpError
-	if errors.As(err, &he) {
-		code = he.code
-	}
-	writeJSON(w, code, map[string]string{"error": err.Error()})
-}
-
-func readJSON(r *http.Request, v any) error {
-	r.Body = http.MaxBytesReader(nil, r.Body, 1<<20)
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		return errBad("invalid JSON: " + err.Error())
-	}
-	return nil
 }
 
 // ---------------------------------------------------------------- views
@@ -87,9 +68,9 @@ type ChannelView struct {
 	ChatMessages     *int64     `json:"chat_messages,omitempty"` // set while chat is being captured
 }
 
-func (m *Manager) View(ch Channel) ChannelView {
+func (m *Manager) View(ch store.Channel) ChannelView {
 	v := ChannelView{
-		ID: ch.ID, URL: ch.URL, Name: ch.Name, DisplayName: streamerName(ch), Plugin: ch.Plugin,
+		ID: ch.ID, URL: ch.URL, Name: ch.Name, DisplayName: store.StreamerName(ch), Plugin: ch.Plugin,
 		Quality: ch.Quality, AutoRecord: ch.AutoRecord, CheckInterval: ch.CheckInterval,
 		FilenameTemplate: ch.FilenameTemplate, AuthMode: ch.AuthMode, DisableAds: ch.DisableAds,
 		LowLatency: ch.LowLatency, Proxy: ch.Proxy, Headers: ch.Headers, Email: ch.Email,
@@ -97,7 +78,7 @@ func (m *Manager) View(ch Channel) ChannelView {
 		HasCookies: ch.HasCookies, AuthActive: m.sl.AuthActive(ch), Status: StatusOffline, Chat: ch.Chat,
 	}
 	if v.Plugin == "" {
-		v.Plugin = detectPlatform(ch.URL)
+		v.Plugin = store.DetectPlatform(ch.URL)
 	}
 	m.mu.Lock()
 	if rt := m.rt[ch.ID]; rt != nil {
@@ -180,7 +161,7 @@ type SettingsView struct {
 	CompressAutoDays int    `json:"compress_auto_days"`
 }
 
-func settingsView(s Settings) SettingsView {
+func settingsView(s store.Settings) SettingsView {
 	gt := append([]string{}, s.GotifyTypes...)
 	if s.GotifyTypes == nil {
 		gt = append([]string{}, notifyTypes...)
@@ -197,14 +178,14 @@ func settingsView(s Settings) SettingsView {
 	if s.ChatFormats == nil {
 		cf = []string{"txt"}
 	}
-	return SettingsView{TrashDays: trashDays(s), DeleteMode: orDefault(s.DeleteMode, "ask"), RetainDays: s.RetainDays, RetainMaxGB: s.RetainMaxGB, MinFreeGB: s.MinFreeGB, MinFreeAction: rulesFrom(s).Action, RetainAuto: s.RetainAuto, ChatAll: s.ChatAll, ChatFormats: cf, FTPOn: s.FTPOn, FTPPort: port, FTPUser: s.FTPUser, HasFTPPass: s.FTPPass != "", FTPReadOnly: s.FTPReadOnly,
+	return SettingsView{TrashDays: trashDays(s), DeleteMode: util.OrDefault(s.DeleteMode, "ask"), RetainDays: s.RetainDays, RetainMaxGB: s.RetainMaxGB, MinFreeGB: s.MinFreeGB, MinFreeAction: rulesFrom(s).Action, RetainAuto: s.RetainAuto, ChatAll: s.ChatAll, ChatFormats: cf, FTPOn: s.FTPOn, FTPPort: port, FTPUser: s.FTPUser, HasFTPPass: s.FTPPass != "", FTPReadOnly: s.FTPReadOnly,
 		FTPRequireTLS: s.FTPRequireTLS, FTPPassive: s.FTPPassive, FTPPublicIP: s.FTPPublicIP, TelegramOn: s.TelegramOn, HasTelegramToken: s.TelegramToken != "", TelegramUsers: append([]int64{}, s.TelegramUsers...),
 		TelegramControl: s.TelegramControl, TelegramTypes: tt, TelegramLang: s.TelegramLang, HasTwitchToken: s.TwitchToken != "", HasPatreon: s.PatreonSession != "", HasCookies: s.HasCookies, Proxy: s.Proxy,
 		DefaultQuality: s.DefaultQuality, DefaultInterval: s.DefaultInterval, DefaultTemplate: s.DefaultTemplate,
 		RemuxAfter: s.RemuxAfter, ResumeMinutes: resumeMinutes(s), StreamlinkBin: s.StreamlinkBin, FFmpegBin: s.FFmpegBin, UpdateChannel: s.UpdateChannel,
 		UpdateAuto: !s.UpdateCheckOff, NotifyOff: append([]string{}, s.NotifyOff...),
 		GotifyOn: s.GotifyOn, GotifyURL: s.GotifyURL, HasGotifyToken: s.GotifyToken != "", GotifyTypes: gt, GotifyLang: s.GotifyLang,
-		CompressCodec: orDefault(s.CompressCodec, "h264"), CompressLevel: orDefault(s.CompressLevel, "balanced"),
+		CompressCodec: util.OrDefault(s.CompressCodec, "h264"), CompressLevel: util.OrDefault(s.CompressLevel, "balanced"),
 		CompressHeight: s.CompressHeight, CompressAutoDays: s.CompressAutoDays}
 }
 
@@ -233,7 +214,7 @@ func (m *Manager) ListRecordings() []RecInfo {
 	metas := m.meta.snapshot()
 	out := []RecInfo{}
 	for _, e := range entries {
-		if e.IsDir() || !isMediaFile(e.Name()) || strings.HasPrefix(e.Name(), ".") {
+		if e.IsDir() || !fsutil.IsMedia(e.Name()) || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		fi, err := e.Info()
@@ -266,7 +247,7 @@ func (a *API) state(w http.ResponseWriter, r *http.Request) {
 	n := 0
 	if es, err := os.ReadDir(a.m.cfg.RecDir); err == nil {
 		for _, e := range es {
-			if !e.IsDir() && isMediaFile(e.Name()) && !strings.HasPrefix(e.Name(), ".") {
+			if !e.IsDir() && fsutil.IsMedia(e.Name()) && !strings.HasPrefix(e.Name(), ".") {
 				n++
 			}
 		}
@@ -276,7 +257,7 @@ func (a *API) state(w http.ResponseWriter, r *http.Request) {
 	if c, ok := a.upd.Cached(); ok && c.Available && c.Latest != nil {
 		upd = map[string]any{"available": true, "version": c.Latest.Tag}
 	}
-	writeJSON(w, 200, map[string]any{"channels": views, "active": active, "jobs": a.m.Jobs(),
+	httpx.WriteJSON(w, 200, map[string]any{"channels": views, "active": active, "jobs": a.m.Jobs(),
 		"counts": map[string]int{"channels": len(views), "recordings": n, "saved": nSaved}, "update": upd,
 		"notifications": a.m.notes.Summary(), "icons": a.customIcons()})
 }
@@ -302,9 +283,9 @@ type ChannelInput struct {
 	Chat             *string `json:"chat"`
 }
 
-func applyInput(ch *Channel, in ChannelInput) error {
+func applyInput(ch *store.Channel, in ChannelInput) error {
 	if in.URL != nil {
-		u, err := normalizeURL(*in.URL)
+		u, err := store.NormalizeURL(*in.URL)
 		if err != nil {
 			return err
 		}
@@ -334,7 +315,7 @@ func applyInput(ch *Channel, in ChannelInput) error {
 		case "", "on", "off":
 			ch.Chat = *in.Chat
 		default:
-			return errBad("chat must be empty, \"on\" or \"off\"")
+			return httpx.BadRequest("chat must be empty, \"on\" or \"off\"")
 		}
 	}
 	if in.Headers != nil {
@@ -358,13 +339,13 @@ func applyInput(ch *Channel, in ChannelInput) error {
 	flag(&ch.LowLatency, in.LowLatency)
 	if in.AuthMode != nil {
 		if *in.AuthMode != "global" && *in.AuthMode != "custom" {
-			return errBad("auth_mode must be global or custom")
+			return httpx.BadRequest("auth_mode must be global or custom")
 		}
 		ch.AuthMode = *in.AuthMode
 	}
 	if in.CheckInterval != nil {
 		if *in.CheckInterval != 0 && *in.CheckInterval < 15 {
-			return errBad("check interval must be at least 15 seconds")
+			return httpx.BadRequest("check interval must be at least 15 seconds")
 		}
 		ch.CheckInterval = *in.CheckInterval
 	}
@@ -376,63 +357,63 @@ func applyInput(ch *Channel, in ChannelInput) error {
 
 func (a *API) createChannel(w http.ResponseWriter, r *http.Request) {
 	var in ChannelInput
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
-	ch := Channel{ID: newID(), AuthMode: "global", AutoRecord: true, CreatedAt: time.Now()}
+	ch := store.Channel{ID: store.NewID(), AuthMode: "global", AutoRecord: true, CreatedAt: time.Now()}
 	if in.URL == nil {
-		writeErr(w, errBad("url is required"))
+		httpx.WriteErr(w, httpx.BadRequest("url is required"))
 		return
 	}
 	if err := applyInput(&ch, in); err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	if ch.Plugin == "" {
-		ch.Plugin = detectPlatform(ch.URL)
+		ch.Plugin = store.DetectPlatform(ch.URL)
 	}
 	if err := a.m.st.PutChannel(ch); err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
-	writeJSON(w, 201, a.m.View(ch))
+	httpx.WriteJSON(w, 201, a.m.View(ch))
 }
 
 func (a *API) updateChannel(w http.ResponseWriter, r *http.Request) {
 	ch, ok := a.m.st.Channel(r.PathValue("id"))
 	if !ok {
-		writeErr(w, httpErr(404, "channel not found"))
+		httpx.WriteErr(w, httpx.NewError(404, "channel not found"))
 		return
 	}
 	var in ChannelInput
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	if err := applyInput(&ch, in); err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	if ch.Plugin == "" {
-		ch.Plugin = detectPlatform(ch.URL)
+		ch.Plugin = store.DetectPlatform(ch.URL)
 	}
 	if err := a.m.st.PutChannel(ch); err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	a.m.ForceCheck(ch.ID)
-	writeJSON(w, 200, a.m.View(ch))
+	httpx.WriteJSON(w, 200, a.m.View(ch))
 }
 
 func (a *API) deleteChannel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, ok := a.m.st.Channel(id); !ok {
-		writeErr(w, httpErr(404, "channel not found"))
+		httpx.WriteErr(w, httpx.NewError(404, "channel not found"))
 		return
 	}
 	if err := a.m.DeleteChannel(id); err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -441,29 +422,29 @@ func (a *API) deleteChannel(w http.ResponseWriter, r *http.Request) {
 // testChannel checks a (possibly unsaved) channel configuration.
 func (a *API) testChannel(w http.ResponseWriter, r *http.Request) {
 	var in ChannelInput
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
-	ch := Channel{ID: "test", AuthMode: "global"}
+	ch := store.Channel{ID: "test", AuthMode: "global"}
 	if in.ID != "" {
 		stored, ok := a.m.st.Channel(in.ID)
 		if !ok {
-			writeErr(w, httpErr(404, "channel not found"))
+			httpx.WriteErr(w, httpx.NewError(404, "channel not found"))
 			return
 		}
 		ch = stored
 	}
 	if err := applyInput(&ch, in); err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	if ch.URL == "" {
-		writeErr(w, errBad("url is required"))
+		httpx.WriteErr(w, httpx.BadRequest("url is required"))
 		return
 	}
 	if ch.Plugin == "" {
-		ch.Plugin = detectPlatform(ch.URL)
+		ch.Plugin = store.DetectPlatform(ch.URL)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 100*time.Second)
 	defer cancel()
@@ -472,14 +453,14 @@ func (a *API) testChannel(w http.ResponseWriter, r *http.Request) {
 		res.Requested = a.m.effectiveQuality(ch)
 		res.Resolved = resolveQuality(res.Requested, res.Streams).Name
 	}
-	writeJSON(w, 200, res)
+	httpx.WriteJSON(w, 200, res)
 }
 
 func (a *API) channelAction(act string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, ok := a.m.st.Channel(id); !ok {
-			writeErr(w, httpErr(404, "channel not found"))
+			httpx.WriteErr(w, httpx.NewError(404, "channel not found"))
 			return
 		}
 		var err error
@@ -492,11 +473,11 @@ func (a *API) channelAction(act string) http.HandlerFunc {
 			a.m.ForceCheck(id)
 		}
 		if err != nil {
-			writeErr(w, err)
+			httpx.WriteErr(w, err)
 			return
 		}
 		ch, _ := a.m.st.Channel(id)
-		writeJSON(w, 200, a.m.View(ch))
+		httpx.WriteJSON(w, 200, a.m.View(ch))
 	}
 }
 
@@ -506,22 +487,22 @@ func (a *API) putCookies(global bool) http.HandlerFunc {
 		if !global {
 			id = r.PathValue("id")
 			if _, ok := a.m.st.Channel(id); !ok {
-				writeErr(w, httpErr(404, "channel not found"))
+				httpx.WriteErr(w, httpx.NewError(404, "channel not found"))
 				return
 			}
 		}
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
 		if err != nil {
-			writeErr(w, errBad("body too large"))
+			httpx.WriteErr(w, httpx.BadRequest("body too large"))
 			return
 		}
 		if !validCookiesFile(b) {
-			writeErr(w, errBad("not a Netscape cookies.txt file"))
+			httpx.WriteErr(w, httpx.BadRequest("not a Netscape cookies.txt file"))
 			return
 		}
-		_ = ensureDir(filepath.Join(a.m.cfg.DataDir, "cookies"))
-		if err := os.WriteFile(cookiePath(a.m.cfg.DataDir, id), b, 0o600); err != nil {
-			writeErr(w, err)
+		_ = fsutil.EnsureDir(filepath.Join(a.m.cfg.DataDir, "cookies"))
+		if err := os.WriteFile(store.CookiePath(a.m.cfg.DataDir, id), b, 0o600); err != nil {
+			httpx.WriteErr(w, err)
 			return
 		}
 		a.setCookieFlag(id, true)
@@ -535,11 +516,11 @@ func (a *API) deleteCookies(global bool) http.HandlerFunc {
 		if !global {
 			id = r.PathValue("id")
 			if _, ok := a.m.st.Channel(id); !ok {
-				writeErr(w, httpErr(404, "channel not found"))
+				httpx.WriteErr(w, httpx.NewError(404, "channel not found"))
 				return
 			}
 		}
-		_ = os.Remove(cookiePath(a.m.cfg.DataDir, id))
+		_ = os.Remove(store.CookiePath(a.m.cfg.DataDir, id))
 		a.setCookieFlag(id, false)
 		a.cookiesResponse(w, id)
 	}
@@ -561,15 +542,15 @@ func (a *API) setCookieFlag(id string, v bool) {
 
 func (a *API) cookiesResponse(w http.ResponseWriter, id string) {
 	if id == "global" {
-		writeJSON(w, 200, settingsView(a.m.st.Settings()))
+		httpx.WriteJSON(w, 200, settingsView(a.m.st.Settings()))
 		return
 	}
 	ch, _ := a.m.st.Channel(id)
-	writeJSON(w, 200, a.m.View(ch))
+	httpx.WriteJSON(w, 200, a.m.View(ch))
 }
 
 func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, settingsView(a.m.st.Settings()))
+	httpx.WriteJSON(w, 200, settingsView(a.m.st.Settings()))
 }
 
 func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
@@ -622,8 +603,8 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		CompressHeight   *int    `json:"compress_height"`
 		CompressAutoDays *int    `json:"compress_auto_days"`
 	}
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	s := a.m.st.Settings()
@@ -633,7 +614,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.PatreonSession != nil {
 		v, err := cleanPatreonSession(*in.PatreonSession)
 		if err != nil {
-			writeErr(w, err)
+			httpx.WriteErr(w, err)
 			return
 		}
 		s.PatreonSession = v
@@ -646,7 +627,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.DefaultInterval != nil {
 		if *in.DefaultInterval < 15 {
-			writeErr(w, errBad("check interval must be at least 15 seconds"))
+			httpx.WriteErr(w, httpx.BadRequest("check interval must be at least 15 seconds"))
 			return
 		}
 		s.DefaultInterval = *in.DefaultInterval
@@ -666,7 +647,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.UpdateChannel != nil {
 		c := strings.ToLower(strings.TrimSpace(*in.UpdateChannel))
 		if c != "" && !validChannel(c) {
-			writeErr(w, errBad("update channel must be stable, beta or nightly"))
+			httpx.WriteErr(w, httpx.BadRequest("update channel must be stable, beta or nightly"))
 			return
 		}
 		if c != s.UpdateChannel {
@@ -678,7 +659,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		off := []string{}
 		for _, t := range *in.NotifyOff {
 			if !validNotifyType(t) {
-				writeErr(w, errBad("unknown notification type: "+t))
+				httpx.WriteErr(w, httpx.BadRequest("unknown notification type: "+t))
 				return
 			}
 			off = append(off, t)
@@ -690,7 +671,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		if u != "" {
 			c, err := cleanGotifyURL(u)
 			if err != nil {
-				writeErr(w, errBad(err.Error()))
+				httpx.WriteErr(w, httpx.BadRequest(err.Error()))
 				return
 			}
 			u = c
@@ -702,8 +683,8 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.GotifyLang != nil {
 		l := strings.TrimSpace(*in.GotifyLang)
-		if l != "" && !locs.Has(l) {
-			writeErr(w, errBad("unknown language: "+l))
+		if l != "" && !i18n.Default.Has(l) {
+			httpx.WriteErr(w, httpx.BadRequest("unknown language: "+l))
 			return
 		}
 		s.GotifyLang = l
@@ -712,7 +693,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		gt := []string{}
 		for _, t := range *in.GotifyTypes {
 			if !validNotifyType(t) {
-				writeErr(w, errBad("unknown notification type: "+t))
+				httpx.WriteErr(w, httpx.BadRequest("unknown notification type: "+t))
 				return
 			}
 			gt = append(gt, t)
@@ -723,13 +704,13 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		s.GotifyOn = *in.GotifyOn
 	}
 	if s.GotifyOn && (s.GotifyURL == "" || s.GotifyToken == "") {
-		writeErr(w, errBad("Gotify needs a server URL and an application token"))
+		httpx.WriteErr(w, httpx.BadRequest("Gotify needs a server URL and an application token"))
 		return
 	}
 	if in.TelegramToken != nil {
 		tok := strings.TrimSpace(*in.TelegramToken)
 		if tok != "" && !tgTokenRe.MatchString(tok) {
-			writeErr(w, errBad("that does not look like a Telegram bot token (123456:ABC...)"))
+			httpx.WriteErr(w, httpx.BadRequest("that does not look like a Telegram bot token (123456:ABC...)"))
 			return
 		}
 		s.TelegramToken = tok
@@ -739,7 +720,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		users := []int64{}
 		for _, id := range *in.TelegramUsers {
 			if id <= 0 {
-				writeErr(w, errBad("Telegram user IDs are positive numbers"))
+				httpx.WriteErr(w, httpx.BadRequest("Telegram user IDs are positive numbers"))
 				return
 			}
 			if !seen[id] {
@@ -748,7 +729,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(users) > 50 {
-			writeErr(w, errBad("at most 50 Telegram users"))
+			httpx.WriteErr(w, httpx.BadRequest("at most 50 Telegram users"))
 			return
 		}
 		s.TelegramUsers = users
@@ -757,7 +738,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		tt := []string{}
 		for _, ty := range *in.TelegramTypes {
 			if !validNotifyType(ty) {
-				writeErr(w, errBad("unknown notification type: "+ty))
+				httpx.WriteErr(w, httpx.BadRequest("unknown notification type: "+ty))
 				return
 			}
 			tt = append(tt, ty)
@@ -766,8 +747,8 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.TelegramLang != nil {
 		l := strings.TrimSpace(*in.TelegramLang)
-		if l != "" && !locs.Has(l) {
-			writeErr(w, errBad("unknown language: "+l))
+		if l != "" && !i18n.Default.Has(l) {
+			httpx.WriteErr(w, httpx.BadRequest("unknown language: "+l))
 			return
 		}
 		s.TelegramLang = l
@@ -779,7 +760,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		s.TelegramOn = *in.TelegramOn
 	}
 	if s.TelegramOn && s.TelegramToken == "" {
-		writeErr(w, errBad("the Telegram bot needs a token"))
+		httpx.WriteErr(w, httpx.BadRequest("the Telegram bot needs a token"))
 		return
 	}
 	for _, f := range []struct {
@@ -790,7 +771,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}{{&s.RetainDays, in.RetainDays, 36500, "days"}, {&s.RetainMaxGB, in.RetainMaxGB, 1_000_000, "size limit"}, {&s.MinFreeGB, in.MinFreeGB, 1_000_000, "free space"}} {
 		if f.src != nil {
 			if *f.src < 0 || *f.src > f.max {
-				writeErr(w, errBad("invalid value: "+f.nm))
+				httpx.WriteErr(w, httpx.BadRequest("invalid value: "+f.nm))
 				return
 			}
 			*f.dst = *f.src
@@ -798,7 +779,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.MinFreeAction != nil {
 		if *in.MinFreeAction != "warn" && *in.MinFreeAction != "clean" {
-			writeErr(w, errBad("free space action must be warn or clean"))
+			httpx.WriteErr(w, httpx.BadRequest("free space action must be warn or clean"))
 			return
 		}
 		s.MinFreeAction = *in.MinFreeAction
@@ -808,14 +789,14 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ResumeMinutes != nil {
 		if *in.ResumeMinutes < 0 || *in.ResumeMinutes > maxResumeMinutes {
-			writeErr(w, errBad("continue after a restart: 0-60 minutes"))
+			httpx.WriteErr(w, httpx.BadRequest("continue after a restart: 0-60 minutes"))
 			return
 		}
 		s.ResumeMinutes = in.ResumeMinutes
 	}
 	if in.TrashDays != nil {
 		if *in.TrashDays < 1 || *in.TrashDays > maxTrashDays {
-			writeErr(w, errBad("trash: 1-365 days"))
+			httpx.WriteErr(w, httpx.BadRequest("trash: 1-365 days"))
 			return
 		}
 		s.TrashDays = *in.TrashDays
@@ -825,7 +806,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		case "ask", "trash", "purge":
 			s.DeleteMode = *in.DeleteMode
 		default:
-			writeErr(w, errBad("delete mode must be ask, trash or purge"))
+			httpx.WriteErr(w, httpx.BadRequest("delete mode must be ask, trash or purge"))
 			return
 		}
 	}
@@ -836,7 +817,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		cf := []string{}
 		for _, f := range *in.ChatFormats {
 			if !validChatFormat(f) {
-				writeErr(w, errBad("unknown chat format: "+f))
+				httpx.WriteErr(w, httpx.BadRequest("unknown chat format: "+f))
 				return
 			}
 			cf = append(cf, f)
@@ -845,7 +826,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.FTPPort != nil {
 		if *in.FTPPort < 1 || *in.FTPPort > 65535 {
-			writeErr(w, errBad("FTP port must be 1-65535"))
+			httpx.WriteErr(w, httpx.BadRequest("FTP port must be 1-65535"))
 			return
 		}
 		s.FTPPort = *in.FTPPort
@@ -853,21 +834,21 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.FTPUser != nil {
 		u := strings.TrimSpace(*in.FTPUser)
 		if len(u) > 64 || strings.ContainsAny(u, " \t\r\n\x00") {
-			writeErr(w, errBad("FTP user name: up to 64 characters, no spaces"))
+			httpx.WriteErr(w, httpx.BadRequest("FTP user name: up to 64 characters, no spaces"))
 			return
 		}
 		s.FTPUser = u
 	}
 	if in.FTPPass != nil {
 		if p := *in.FTPPass; p != "" && (len(p) < 8 || len(p) > 128 || strings.ContainsAny(p, "\r\n\x00")) {
-			writeErr(w, errBad("FTP password must be 8-128 characters"))
+			httpx.WriteErr(w, httpx.BadRequest("FTP password must be 8-128 characters"))
 			return
 		}
 		s.FTPPass = *in.FTPPass
 	}
 	if in.FTPPassive != nil {
 		if _, _, err := parsePassiveRange(*in.FTPPassive); err != nil {
-			writeErr(w, errBad(err.Error()))
+			httpx.WriteErr(w, httpx.BadRequest(err.Error()))
 			return
 		}
 		s.FTPPassive = strings.TrimSpace(*in.FTPPassive)
@@ -875,7 +856,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.FTPPublicIP != nil {
 		ip := strings.TrimSpace(*in.FTPPublicIP)
 		if ip != "" && net.ParseIP(ip).To4() == nil {
-			writeErr(w, errBad("public IP must be an IPv4 address"))
+			httpx.WriteErr(w, httpx.BadRequest("public IP must be an IPv4 address"))
 			return
 		}
 		s.FTPPublicIP = ip
@@ -894,7 +875,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 			s.FTPPort = 2121
 		}
 		if s.FTPUser == "" || s.FTPPass == "" {
-			writeErr(w, errBad("the FTP server needs a user name and a password"))
+			httpx.WriteErr(w, httpx.BadRequest("the FTP server needs a user name and a password"))
 			return
 		}
 	}
@@ -909,7 +890,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.CompressAutoDays != nil {
 		if *in.CompressAutoDays < 0 || *in.CompressAutoDays > 3650 {
-			writeErr(w, errBad("auto-compress age must be between 0 and 3650 days"))
+			httpx.WriteErr(w, httpx.BadRequest("auto-compress age must be between 0 and 3650 days"))
 			return
 		}
 		s.CompressAutoDays = *in.CompressAutoDays
@@ -917,7 +898,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.CompressCodec != nil || in.CompressLevel != nil || in.CompressHeight != nil {
 		chk := CompressOpts{Codec: s.CompressCodec, Level: s.CompressLevel, MaxHeight: s.CompressHeight}
 		if err := chk.normalize(); err != nil {
-			writeErr(w, err)
+			httpx.WriteErr(w, err)
 			return
 		}
 	}
@@ -925,10 +906,10 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		s.UpdateCheckOff = !*in.UpdateAuto
 	}
 	if err := a.m.st.SetSettings(s); err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
-	writeJSON(w, 200, settingsView(s))
+	httpx.WriteJSON(w, 200, settingsView(s))
 }
 
 func (a *API) version(w http.ResponseWriter, r *http.Request) {
@@ -940,8 +921,8 @@ func (a *API) version(w http.ResponseWriter, r *http.Request) {
 		out, _ := exec.Command(path, args...).CombinedOutput()
 		return map[string]any{"found": true, "version": lastLineFirst(string(out))}
 	}
-	writeJSON(w, 200, map[string]any{
-		"version": version, "commit": currentCommit(), "go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH,
+	httpx.WriteJSON(w, 200, map[string]any{
+		"version": version.Version, "commit": version.CurrentCommit(), "go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH,
 		"streamlink": tool(a.m.sl.Bin(), "--version"),
 		"ffmpeg":     tool(a.m.ffmpegBin(), "-version"),
 	})
@@ -953,18 +934,18 @@ func lastLineFirst(s string) string {
 }
 
 func (a *API) recordings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, a.m.ListRecordings())
+	httpx.WriteJSON(w, 200, a.m.ListRecordings())
 }
 
 func (a *API) recPath(w http.ResponseWriter, r *http.Request) (string, bool) {
 	name := r.PathValue("name")
-	if !safeRecordingName(name) {
-		writeErr(w, errBad("invalid file name"))
+	if !fsutil.SafeName(name) {
+		httpx.WriteErr(w, httpx.BadRequest("invalid file name"))
 		return "", false
 	}
 	p := filepath.Join(a.m.cfg.RecDir, name)
 	if fi, err := os.Stat(p); err != nil || fi.IsDir() {
-		writeErr(w, httpErr(404, "file not found"))
+		httpx.WriteErr(w, httpx.NewError(404, "file not found"))
 		return "", false
 	}
 	return p, true
@@ -989,11 +970,11 @@ func (a *API) deleteRec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.m.busyErr(filepath.Base(p)); err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	if err := a.m.removeRecording(filepath.Base(p)); err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -1002,20 +983,20 @@ func (a *API) deleteRec(w http.ResponseWriter, r *http.Request) {
 // recNames validates a list of file names coming from the client.
 func (a *API) recNames(names []string) ([]string, error) {
 	if len(names) == 0 {
-		return nil, errBad("no files selected")
+		return nil, httpx.BadRequest("no files selected")
 	}
 	if len(names) > 200 {
-		return nil, errBad("too many files selected")
+		return nil, httpx.BadRequest("too many files selected")
 	}
 	seen := map[string]bool{}
 	out := make([]string, 0, len(names))
 	for _, n := range names {
 		if isSavedRef(n) {
-			if rel, err := cleanRel(strings.TrimPrefix(n, savedPrefix)); err != nil || rel == "" {
-				return nil, errBad("invalid file name")
+			if rel, err := fsutil.CleanRel(strings.TrimPrefix(n, savedPrefix)); err != nil || rel == "" {
+				return nil, httpx.BadRequest("invalid file name")
 			}
-		} else if !safeRecordingName(n) {
-			return nil, errBad("invalid file name")
+		} else if !fsutil.SafeName(n) {
+			return nil, httpx.BadRequest("invalid file name")
 		}
 		if !seen[n] {
 			seen[n] = true
@@ -1030,13 +1011,13 @@ func (a *API) bulkDeleteRecs(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Names []string `json:"names"`
 	}
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	names, err := a.recNames(in.Names)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	deleted, failed := []string{}, []string{}
@@ -1051,7 +1032,7 @@ func (a *API) bulkDeleteRecs(w http.ResponseWriter, r *http.Request) {
 		}
 		deleted = append(deleted, n)
 	}
-	writeJSON(w, 200, map[string]any{"deleted": deleted, "failed": failed})
+	httpx.WriteJSON(w, 200, map[string]any{"deleted": deleted, "failed": failed})
 }
 
 // saveRecs moves recordings into the Saved file manager (optionally into a folder).
@@ -1060,22 +1041,22 @@ func (a *API) saveRecs(w http.ResponseWriter, r *http.Request) {
 		Names []string `json:"names"`
 		Dest  string   `json:"dest"`
 	}
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	names, err := a.recNames(in.Names)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	res, err := a.m.SaveRecordings(names, in.Dest)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	a.m.lib.invalidate()
-	writeJSON(w, 200, res)
+	httpx.WriteJSON(w, 200, res)
 }
 
 // mergeRecs joins several files (recordings or Saved files) into one, oldest
@@ -1086,24 +1067,24 @@ func (a *API) mergeRecs(w http.ResponseWriter, r *http.Request) {
 		DeleteSources bool     `json:"delete_sources"`
 		Dest          *string  `json:"dest"`
 	}
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	names, err := a.recNames(in.Names)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	if len(names) < 2 {
-		writeErr(w, errBad("select at least two files to merge"))
+		httpx.WriteErr(w, httpx.BadRequest("select at least two files to merge"))
 		return
 	}
 	items := make([]RecInfo, 0, len(names))
 	for _, n := range names {
 		ri, err := a.m.infoFor(n)
 		if err != nil {
-			writeErr(w, err)
+			httpx.WriteErr(w, err)
 			return
 		}
 		items = append(items, ri)
@@ -1111,10 +1092,10 @@ func (a *API) mergeRecs(w http.ResponseWriter, r *http.Request) {
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Started.Before(items[j].Started) }) // oldest first
 	j, err := a.m.Merge(items, in.DeleteSources, in.Dest)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
-	writeJSON(w, 202, j)
+	httpx.WriteJSON(w, 202, j)
 }
 
 // compressRecs queues re-encode jobs (x264/x265) for the selected recordings.
@@ -1123,21 +1104,21 @@ func (a *API) compressRecs(w http.ResponseWriter, r *http.Request) {
 		Names []string `json:"names"`
 		CompressOpts
 	}
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	names, err := a.recNames(in.Names)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	jobs, err := a.m.Compress(names, in.CompressOpts)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
-	writeJSON(w, 202, jobs)
+	httpx.WriteJSON(w, 202, jobs)
 }
 
 func (a *API) convertRec(w http.ResponseWriter, r *http.Request) {
@@ -1146,10 +1127,10 @@ func (a *API) convertRec(w http.ResponseWriter, r *http.Request) {
 	}
 	j, err := a.m.Convert(r.PathValue("name"))
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
-	writeJSON(w, 202, j)
+	httpx.WriteJSON(w, 202, j)
 }
 
 func (a *API) trimRec(w http.ResponseWriter, r *http.Request) {
@@ -1162,24 +1143,24 @@ func (a *API) trimRec(w http.ResponseWriter, r *http.Request) {
 		Mode  string  `json:"mode"`
 		Dest  *string `json:"dest"`
 	}
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	j, err := a.m.Trim(r.PathValue("name"), in.Start, in.End, in.Mode, in.Dest)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
-	writeJSON(w, 202, j)
+	httpx.WriteJSON(w, 202, j)
 }
 
 // Routes builds the HTTP handler (API + embedded UI).
 func (a *API) Routes(static http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/auth/status", a.auth.status)
-	mux.HandleFunc("POST /api/login", a.auth.login)
-	mux.HandleFunc("/api/logout", a.auth.logout)
+	mux.HandleFunc("GET /api/auth/status", a.auth.Status)
+	mux.HandleFunc("POST /api/login", a.auth.Login)
+	mux.HandleFunc("/api/logout", a.auth.Logout)
 	mux.HandleFunc("GET /api/state", a.state)
 	mux.HandleFunc("GET /api/version", a.version)
 	mux.HandleFunc("GET /api/stats", a.stats)
@@ -1197,17 +1178,17 @@ func (a *API) Routes(static http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/gotify", a.gotifyStatus)
 	mux.HandleFunc("POST /api/gotify/test", a.gotifyTest)
 	mux.HandleFunc("GET /icons/{file}", a.serveIcon)
-	mux.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.upd.Status()) })
+	mux.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) { httpx.WriteJSON(w, 200, a.upd.Status()) })
 	mux.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
 		a.upd.Check(r.Context(), true)
-		writeJSON(w, 200, a.upd.Status())
+		httpx.WriteJSON(w, 200, a.upd.Status())
 	})
 	mux.HandleFunc("POST /api/update/apply", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.upd.Apply(); err != nil {
-			writeErr(w, err)
+			httpx.WriteErr(w, err)
 			return
 		}
-		writeJSON(w, 202, a.upd.Status())
+		httpx.WriteJSON(w, 202, a.upd.Status())
 	})
 	mux.HandleFunc("GET /api/settings", a.getSettings)
 	mux.HandleFunc("PUT /api/settings", a.putSettings)
@@ -1258,7 +1239,7 @@ func (a *API) Routes(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/files/upload", a.filesUpload)
 	mux.HandleFunc("POST /api/files/trim", a.filesTrim)
 	mux.HandleFunc("POST /api/files/convert", a.filesConvert)
-	mux.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.m.Jobs()) })
+	mux.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) { httpx.WriteJSON(w, 200, a.m.Jobs()) })
 	mux.HandleFunc("GET /healthz", a.healthz)
 	mux.HandleFunc("GET /api/health", a.health)
 	mux.HandleFunc("GET /metrics", a.metrics)

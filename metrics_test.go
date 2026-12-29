@@ -8,6 +8,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/auth"
+	"github.com/Karatells/streamlink-studio/internal/eventlog"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 func TestMetricsAndHealth(t *testing.T) {
@@ -68,7 +72,7 @@ func TestHealthzStalls(t *testing.T) {
 func TestMetricsBearerToken(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("STUDIO_METRICS_TOKEN", "scrape-me")
-	a := NewAuth("admin", "pw", dir)
+	a := auth.New("admin", "pw", dir)
 	h := a.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("data")) }))
 	do := func(path, authz string) int {
 		req := httptest.NewRequest("GET", path, nil)
@@ -95,9 +99,9 @@ func TestMetricsBearerToken(t *testing.T) {
 
 func TestEventLogCollapseFilterAndPersist(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.json")
-	l := OpenEventLog(path)
-	a := Channel{ID: "a", URL: "https://twitch.tv/bob"}
-	b := Channel{ID: "b", URL: "https://kick.com/al"}
+	l := eventlog.Open(path)
+	a := store.Channel{ID: "a", URL: "https://twitch.tv/bob"}
+	b := store.Channel{ID: "b", URL: "https://kick.com/al"}
 	l.Add(a, "check", "warn", "check failed", "boom")
 	l.Add(a, "check", "warn", "check failed", "boom again")
 	l.Add(b, "check", "warn", "check failed", "x")
@@ -116,7 +120,7 @@ func TestEventLogCollapseFilterAndPersist(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal("log must be persisted on close")
 	}
-	l2 := OpenEventLog(path)
+	l2 := eventlog.Open(path)
 	defer l2.Close()
 	if len(l2.List("", "info", 50)) != 4 { // 3 warn entries + the record entry
 		t.Fatal("entries lost after reopen")
@@ -129,7 +133,7 @@ func TestEventLogCollapseFilterAndPersist(t *testing.T) {
 
 func TestEventsAPIAndRecordingJournal(t *testing.T) {
 	api, _ := testAPI(t)
-	ch := Channel{ID: "c1", URL: "https://twitch.tv/zed"}
+	ch := store.Channel{ID: "c1", URL: "https://twitch.tv/zed"}
 	api.m.elog.Add(ch, "record", "error", "recording failed", "streamlink: error: no plugin")
 	c, raw := call(t, api, "GET", "/api/events?level=error", nil)
 	if c != 200 || !strings.Contains(string(raw), "no plugin") || !strings.Contains(string(raw), `"platform":"twitch"`) {
@@ -145,9 +149,9 @@ func TestEventsAPIAndRecordingJournal(t *testing.T) {
 }
 
 func TestEventLogRedactsSecrets(t *testing.T) {
-	l := OpenEventLog(filepath.Join(t.TempDir(), "e.json"))
+	l := eventlog.Open(filepath.Join(t.TempDir(), "e.json"))
 	defer l.Close()
-	l.Add(Channel{ID: "a", URL: "https://twitch.tv/x"}, "check", "error",
+	l.Add(store.Channel{ID: "a", URL: "https://twitch.tv/x"}, "check", "error",
 		"bad url https://x/y?token=SECRET1&sig=abc123&q=1", "Authorization: OAuth abcdefghijklmnop\npassword=hunter2 ok")
 	e := l.List("", "info", 1)[0]
 	for _, bad := range []string{"SECRET1", "abc123", "abcdefghijklmnop", "hunter2"} {

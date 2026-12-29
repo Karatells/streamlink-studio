@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
 )
 
 // Preview strips: one JPEG per video with thumbCount frames side by side. The UI
@@ -81,10 +84,10 @@ func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
 	}
 	fi, err := os.Stat(in)
 	if err != nil {
-		return "", httpErr(404, "file not found")
+		return "", httpx.NewError(404, "file not found")
 	}
-	if !isMediaFile(in) {
-		return "", httpErr(404, "not a video")
+	if !fsutil.IsMedia(in) {
+		return "", httpx.NewError(404, "not a video")
 	}
 	c := m.thumbs
 	dir := m.thumbDir()
@@ -95,7 +98,7 @@ func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
 			return jpg, nil, true
 		}
 		if _, err := os.Stat(none); err == nil {
-			return "", httpErr(404, "no preview"), true
+			return "", httpx.NewError(404, "no preview"), true
 		}
 		return "", nil, false
 	}
@@ -113,7 +116,7 @@ func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
 		if p, err, ok := check(); ok {
 			return p, err
 		}
-		return "", httpErr(404, "no preview")
+		return "", httpx.NewError(404, "no preview")
 	}
 	done := make(chan struct{})
 	c.inflight[key] = done
@@ -134,7 +137,7 @@ func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
 	if p, err, ok := check(); ok {
 		return p, err
 	}
-	if err := ensureDir(dir); err != nil {
+	if err := fsutil.EnsureDir(dir); err != nil {
 		return "", err
 	}
 	tmp := filepath.Join(dir, key+".tmp.jpg")
@@ -152,7 +155,7 @@ func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
 		if rc.Err() == nil { // ffmpeg itself said no: remember it
 			_ = os.WriteFile(none, []byte(strings.TrimSpace(string(out))), 0o644)
 		}
-		return "", httpErr(404, "no preview")
+		return "", httpx.NewError(404, "no preview")
 	}
 	if err := os.Rename(tmp, jpg); err != nil {
 		return "", err
@@ -169,7 +172,7 @@ func (m *Manager) srcFileLoose(ref string) (string, error) {
 		return "", err
 	}
 	if m.ActiveFile(ref) {
-		return "", httpErr(404, "file is being recorded")
+		return "", httpx.NewError(404, "file is being recorded")
 	}
 	return p, nil
 }
@@ -198,7 +201,7 @@ func (a *API) thumb(w http.ResponseWriter, r *http.Request) {
 	p, err := a.m.Thumb(r.Context(), r.URL.Query().Get("ref"))
 	if err != nil {
 		if r.Context().Err() == nil {
-			writeErr(w, err)
+			httpx.WriteErr(w, err)
 		}
 		return
 	}

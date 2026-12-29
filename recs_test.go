@@ -11,18 +11,22 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/auth"
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 func testAPI(t *testing.T) (*API, string) {
 	dir := t.TempDir()
-	st, err := OpenStore(filepath.Join(dir, "studio.json"))
+	st, err := store.Open(filepath.Join(dir, "studio.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec := filepath.Join(dir, "rec")
 	os.MkdirAll(rec, 0o755)
 	m := NewManager(Config{DataDir: dir, RecDir: rec, SavedDir: filepath.Join(dir, "saved")}, st)
-	a := &API{m: m, auth: NewAuth("", "", dir), upd: NewUpdater(st, m.notes)}
+	a := &API{m: m, auth: auth.New("", "", dir), upd: NewUpdater(st, m.notes)}
 	a.tg = NewTelegram(m, a.upd)
 	m.extraSink = a.tg.Enqueue
 	return a, rec
@@ -206,7 +210,7 @@ func TestStats(t *testing.T) {
 		t.Fatal(c, string(b))
 	}
 	var st struct {
-		Disk    *diskStat `json:"disk"`
+		Disk    *fsutil.DiskStat `json:"disk"`
 		Library struct {
 			Count, Size, SavedCount, SavedSize int64
 		} `json:"library"`

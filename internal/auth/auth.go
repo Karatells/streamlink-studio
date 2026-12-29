@@ -1,4 +1,4 @@
-package main
+package auth
 
 import (
 	"crypto/rand"
@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/httpx"
 )
 
 const (
@@ -55,7 +57,7 @@ type Auth struct {
 	fails    map[string]*failure
 }
 
-func NewAuth(user, pass, dataDir string) *Auth {
+func New(user, pass, dataDir string) *Auth {
 	a := &Auth{user: user, pass: pass, path: dataDir + "/" + sessionFileName,
 		sessions: map[string]session{}, fails: map[string]*failure{}, metricsTok: os.Getenv("STUDIO_METRICS_TOKEN")}
 	if b, err := os.ReadFile(a.path); err == nil {
@@ -260,7 +262,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !sameOrigin(r) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin request blocked"})
+			httpx.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin request blocked"})
 			return
 		}
 		if publicPath(r.URL.Path) || a.metricsTokenOK(r) || a.authed(w, r) {
@@ -268,7 +270,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			httpx.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
 		http.Redirect(w, r, "/login.html", http.StatusFound)
@@ -277,10 +279,10 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 
 // ------------------------------------------------------------- handlers
 
-func (a *Auth) status(w http.ResponseWriter, r *http.Request) {
+func (a *Auth) Status(w http.ResponseWriter, r *http.Request) {
 	ok := !a.Enabled() || a.authed(w, r)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"auth_required": a.Enabled(), "authenticated": ok})
+	httpx.WriteJSON(w, 200, map[string]any{"auth_required": a.Enabled(), "authenticated": ok})
 }
 
 func (a *Auth) lockedFor(ip string) time.Duration {
@@ -316,15 +318,15 @@ func (a *Auth) recordFail(ip string) {
 	}
 }
 
-func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
+func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	if !a.Enabled() {
-		writeJSON(w, 200, map[string]bool{"ok": true})
+		httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
 		return
 	}
 	ip := clientIP(r)
 	if d := a.lockedFor(ip); d > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
-		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too_many_attempts", "retry_after": int(d.Seconds()) + 1})
+		httpx.WriteJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too_many_attempts", "retry_after": int(d.Seconds()) + 1})
 		return
 	}
 	var in struct {
@@ -334,13 +336,13 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": "bad_request"})
+		httpx.WriteJSON(w, 400, map[string]string{"error": "bad_request"})
 		return
 	}
 	if !a.credsOK(in.Username, in.Password) {
 		a.recordFail(ip)
 		time.Sleep(400 * time.Millisecond) // slow down guessing
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_credentials"})
+		httpx.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_credentials"})
 		return
 	}
 	a.mu.Lock()
@@ -352,10 +354,10 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	}
 	token, exp := a.create(in.Remember)
 	setSessionCookie(w, r, token, exp, in.Remember)
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
 }
 
-func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
+func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -364,5 +366,5 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 		a.destroy(c.Value)
 	}
 	clearSessionCookie(w, r)
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
 }

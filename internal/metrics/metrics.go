@@ -1,4 +1,4 @@
-package main
+package metrics
 
 import (
 	"fmt"
@@ -15,8 +15,8 @@ type Counters struct {
 
 func NewCounters() *Counters { return &Counters{m: map[string]float64{}} }
 
-// promLabels renders k1,v1,k2,v2 as {k1="v1",k2="v2"} (escaped, in the given order).
-func promLabels(kv ...string) string {
+// Labels renders k1,v1,k2,v2 as {k1="v1",k2="v2"} (escaped, in the given order).
+func Labels(kv ...string) string {
 	if len(kv) < 2 {
 		return ""
 	}
@@ -38,7 +38,7 @@ func (c *Counters) Inc(name string, kv ...string) {
 		return
 	}
 	c.mu.Lock()
-	c.m[name+"\x00"+promLabels(kv...)]++
+	c.m[name+"\x00"+Labels(kv...)]++
 	c.mu.Unlock()
 }
 
@@ -47,7 +47,7 @@ func (c *Counters) Add(name string, v float64, kv ...string) {
 		return
 	}
 	c.mu.Lock()
-	c.m[name+"\x00"+promLabels(kv...)] += v
+	c.m[name+"\x00"+Labels(kv...)] += v
 	c.mu.Unlock()
 }
 
@@ -61,13 +61,15 @@ func (c *Counters) snapshot() map[string]float64 {
 	return out
 }
 
-// promWriter emits HELP/TYPE once per metric name.
-type promWriter struct {
+// Writer emits HELP/TYPE once per metric name.
+type Writer struct {
 	b    strings.Builder
 	seen map[string]bool
 }
 
-func (p *promWriter) sample(name, typ, help, labels string, v float64) {
+func (p *Writer) String() string { return p.b.String() }
+
+func (p *Writer) Sample(name, typ, help, labels string, v float64) {
 	if p.seen == nil {
 		p.seen = map[string]bool{}
 	}
@@ -78,8 +80,8 @@ func (p *promWriter) sample(name, typ, help, labels string, v float64) {
 	fmt.Fprintf(&p.b, "%s%s %g\n", name, labels, v)
 }
 
-// counters writes every counter, grouped by name so TYPE lines stay contiguous.
-func (p *promWriter) counters(c *Counters, help map[string]string) {
+// Counters writes every counter, grouped by name so TYPE lines stay contiguous.
+func (p *Writer) Counters(c *Counters, help map[string]string) {
 	snap := c.snapshot()
 	keys := make([]string, 0, len(snap))
 	for k := range snap {
@@ -88,7 +90,7 @@ func (p *promWriter) counters(c *Counters, help map[string]string) {
 	sort.Strings(keys)
 	for _, k := range keys {
 		name, labels, _ := strings.Cut(k, "\x00")
-		p.sample(name, "counter", help[name], labels, snap[k])
+		p.Sample(name, "counter", help[name], labels, snap[k])
 	}
 }
 

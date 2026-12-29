@@ -15,6 +15,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/version"
 )
 
 func TestSemver(t *testing.T) {
@@ -117,7 +120,7 @@ func (f *fakeGitHub) rel(tag string, pre bool, commit string) ghRelease {
 }
 
 func newTestUpdater(t *testing.T, f *fakeGitHub) (*Updater, string) {
-	st, err := OpenStore(filepath.Join(t.TempDir(), "s.json"))
+	st, err := store.Open(filepath.Join(t.TempDir(), "s.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,9 +134,9 @@ func newTestUpdater(t *testing.T, f *fakeGitHub) (*Updater, string) {
 }
 
 func setVersion(t *testing.T, v, c string) {
-	ov, oc := version, commit
-	version, commit = v, c
-	t.Cleanup(func() { version, commit = ov, oc })
+	ov, oc := version.Version, version.Commit
+	version.Version, version.Commit = v, c
+	t.Cleanup(func() { version.Version, version.Commit = ov, oc })
 }
 
 func TestCheckChannels(t *testing.T) {

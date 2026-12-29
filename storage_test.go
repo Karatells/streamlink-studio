@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
 )
 
 func aged(t *testing.T, path string, size int64, age time.Duration) {
@@ -42,12 +44,12 @@ func TestCleanupByAgeKeepsBusyAndRemovesChat(t *testing.T) {
 		t.Fatal(n, size)
 	}
 	for _, gone := range []string{"old.mp4", "old.chat.txt"} {
-		if exists(filepath.Join(rec, gone)) {
+		if fsutil.Exists(filepath.Join(rec, gone)) {
 			t.Errorf("%s not deleted", gone)
 		}
 	}
 	for _, kept := range []string{"new.mp4", "live.ts", "busy.mp4"} {
-		if !exists(filepath.Join(rec, kept)) {
+		if !fsutil.Exists(filepath.Join(rec, kept)) {
 			t.Errorf("%s must be kept", kept)
 		}
 	}
@@ -101,7 +103,7 @@ func TestStorageBackgroundPassAndNotifications(t *testing.T) {
 	a.m.st.SetSettings(s)
 
 	a.m.storageOnce() // auto is off: only the low-disk warning
-	if !exists(filepath.Join(rec, "old.mp4")) {
+	if !fsutil.Exists(filepath.Join(rec, "old.mp4")) {
 		t.Fatal("deleted without RetainAuto")
 	}
 	items, _ := a.m.notes.List()
@@ -115,7 +117,7 @@ func TestStorageBackgroundPassAndNotifications(t *testing.T) {
 	s.RetainAuto = true
 	a.m.st.SetSettings(s)
 	a.m.storageOnce()
-	if exists(filepath.Join(rec, "old.mp4")) {
+	if fsutil.Exists(filepath.Join(rec, "old.mp4")) {
 		t.Fatal("not cleaned")
 	}
 	items, _ = a.m.notes.List()
@@ -154,7 +156,7 @@ func TestCleanupAPI(t *testing.T) {
 		t.Fatal(c, string(raw))
 	}
 	c, raw = call(t, a, "POST", "/api/cleanup/run", nil)
-	if c != 200 || !strings.Contains(string(raw), `"deleted":1`) || exists(filepath.Join(rec, "old.mp4")) {
+	if c != 200 || !strings.Contains(string(raw), `"deleted":1`) || fsutil.Exists(filepath.Join(rec, "old.mp4")) {
 		t.Fatal(c, string(raw))
 	}
 }

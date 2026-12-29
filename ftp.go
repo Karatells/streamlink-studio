@@ -29,6 +29,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
 // A small FTP / FTPS (explicit TLS) server for the Saved file manager.
@@ -86,7 +91,7 @@ type FTP struct {
 
 func NewFTP(m *Manager) *FTP { return &FTP{m: m, fails: map[string]*failRec{}} }
 
-func ftpSig(s Settings) string {
+func ftpSig(s store.Settings) string {
 	if !s.FTPOn {
 		return ""
 	}
@@ -97,7 +102,7 @@ func ftpSig(s Settings) string {
 func (f *FTP) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		f.reconcile(ctx)
-		sleepCtx(ctx, 2*time.Second)
+		util.Sleep(ctx, 2*time.Second)
 	}
 	f.stop()
 }
@@ -151,7 +156,7 @@ func (f *FTP) reconcile(ctx context.Context) {
 	cctx, cancel := context.WithCancel(ctx)
 	f.ln, f.cancel, f.cert = ln, cancel, cert
 	f.mu.Unlock()
-	f.m.elog.Add(Channel{}, "ftp", "info", fmt.Sprintf("FTP server listening on %s", ln.Addr()), "")
+	f.m.elog.Add(store.Channel{}, "ftp", "info", fmt.Sprintf("FTP server listening on %s", ln.Addr()), "")
 	go f.accept(cctx, ln, s)
 }
 
@@ -167,7 +172,7 @@ func (f *FTP) Addr() string {
 	return f.ln.Addr().String()
 }
 
-func (f *FTP) accept(ctx context.Context, ln net.Listener, s Settings) {
+func (f *FTP) accept(ctx context.Context, ln net.Listener, s store.Settings) {
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -266,7 +271,9 @@ func (f *FTP) clearFails(ip string) { f.mu.Lock(); delete(f.fails, ip); f.mu.Unl
 
 // ---------------------------------------------------------------- status API
 
-func (a *API) ftpStatus(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.ftp.Status()) }
+func (a *API) ftpStatus(w http.ResponseWriter, r *http.Request) {
+	httpx.WriteJSON(w, 200, a.ftp.Status())
+}
 
 // Status describes the server for the settings page.
 func (f *FTP) Status() map[string]any {
@@ -294,6 +301,7 @@ func (c idleConn) Read(p []byte) (int, error) {
 	_ = c.Conn.SetReadDeadline(time.Now().Add(c.d))
 	return c.Conn.Read(p)
 }
+
 func (c idleConn) Write(p []byte) (int, error) {
 	_ = c.Conn.SetWriteDeadline(time.Now().Add(c.d))
 	return c.Conn.Write(p)
@@ -303,7 +311,7 @@ type ftpSess struct {
 	f   *FTP
 	c   net.Conn
 	r   *bufio.Reader
-	cfg Settings
+	cfg store.Settings
 
 	user   string
 	authed bool
@@ -472,13 +480,13 @@ func (s *ftpSess) dispatch(cmd, arg string) bool {
 			s.f.mu.Lock()
 			s.f.total++
 			s.f.mu.Unlock()
-			s.f.m.elog.Add(Channel{}, "ftp", "info", "FTP login: "+s.user+" from "+s.ip, "")
+			s.f.m.elog.Add(store.Channel{}, "ftp", "info", "FTP login: "+s.user+" from "+s.ip, "")
 			s.reply(230, "Logged in")
 			return true
 		}
 		time.Sleep(time.Second) // slow guessing down
 		s.f.fail(s.ip)
-		s.f.m.elog.Add(Channel{}, "ftp", "warn", "FTP login failed from "+s.ip, "")
+		s.f.m.elog.Add(store.Channel{}, "ftp", "warn", "FTP login failed from "+s.ip, "")
 		s.user = ""
 		if s.f.blocked(s.ip) {
 			s.reply(421, "Too many failed logins, try again later")
@@ -504,7 +512,7 @@ func (s *ftpSess) resolve(arg string) (virt, rel string, err error) {
 		p = path.Join(s.cwd, p)
 	}
 	virt = path.Clean("/" + p)
-	rel, err = cleanRel(strings.TrimPrefix(virt, "/"))
+	rel, err = fsutil.CleanRel(strings.TrimPrefix(virt, "/"))
 	return
 }
 
@@ -961,7 +969,7 @@ func (s *ftpSess) store(cmd, arg string) {
 		return
 	}
 	dirRel, name := path.Split(rel)
-	if validName(name) != nil {
+	if fsutil.ValidName(name) != nil {
 		s.reply(553, "Invalid file name")
 		return
 	}

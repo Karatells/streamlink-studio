@@ -12,6 +12,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/auth"
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 // resumeSite is a site with a stream that goes on while the panel restarts. The
@@ -67,12 +71,12 @@ func (s *resumeSite) clip(from, length float64) {
 // start runs a panel on the same data, as after a restart.
 func (s *resumeSite) start() {
 	s.t.Helper()
-	st, err := OpenStore(filepath.Join(s.dir, "studio.json"))
+	st, err := store.Open(filepath.Join(s.dir, "studio.json"))
 	if err != nil {
 		s.t.Fatal(err)
 	}
 	m := NewManager(Config{DataDir: s.dir, RecDir: filepath.Join(s.dir, "rec"), SavedDir: filepath.Join(s.dir, "saved")}, st)
-	s.a = &API{m: m, auth: NewAuth("", "", s.dir), upd: NewUpdater(st, m.notes)}
+	s.a = &API{m: m, auth: auth.New("", "", s.dir), upd: NewUpdater(st, m.notes)}
 	s.a.tg = NewTelegram(m, s.a.upd)
 	s.t.Cleanup(func() { m.Shutdown(5 * time.Second) })
 }
@@ -94,7 +98,7 @@ func (s *resumeSite) videos() []string {
 	var out []string
 	es, _ := os.ReadDir(filepath.Join(s.dir, "rec"))
 	for _, e := range es {
-		if isMediaFile(e.Name()) || strings.HasSuffix(e.Name(), ".part") {
+		if fsutil.IsMedia(e.Name()) || strings.HasSuffix(e.Name(), ".part") {
 			out = append(out, e.Name())
 		}
 	}
@@ -115,7 +119,7 @@ func (s *resumeSite) waitDone() {
 }
 
 // newResumeSite has one channel that is being recorded.
-func newResumeSite(t *testing.T, set func(*Settings), auto bool) (*resumeSite, string) {
+func newResumeSite(t *testing.T, set func(*store.Settings), auto bool) (*resumeSite, string) {
 	t.Helper()
 	s := &resumeSite{t: t, dir: t.TempDir(), site: t.TempDir()}
 	os.MkdirAll(filepath.Join(s.dir, "rec"), 0o755)
@@ -150,7 +154,7 @@ func seconds(t *testing.T, m *Manager, path string, want float64) {
 }
 
 func TestRecordingContinuesAfterRestart(t *testing.T) {
-	s, id := newResumeSite(t, func(st *Settings) {
+	s, id := newResumeSite(t, func(st *store.Settings) {
 		st.ChatAll, st.ChatFormats = true, []string{"txt", "jsonl", "srt"}
 	}, true)
 	name, _ := s.rec(id)
@@ -218,7 +222,7 @@ func TestRecordingContinuesAfterRestart(t *testing.T) {
 }
 
 func TestRepeatedSecondsAreCutAndTSStaysTS(t *testing.T) {
-	s, id := newResumeSite(t, func(st *Settings) { st.RemuxAfter = false }, false) // started by hand
+	s, id := newResumeSite(t, func(st *store.Settings) { st.RemuxAfter = false }, false) // started by hand
 	name, _ := s.rec(id)
 	s.a.m.Shutdown(10 * time.Second)
 	s.clip(103, 4) // the last second once more
@@ -277,7 +281,7 @@ func TestRecordingIsNotContinued(t *testing.T) {
 			s.tick()
 			mp4 := chatStem(name) + ".mp4"
 			waitFor(t, "the old recording to be finished", func() bool {
-				return !strings.Contains(s.unfinished(), name) && exists(s.path(mp4))
+				return !strings.Contains(s.unfinished(), name) && fsutil.Exists(s.path(mp4))
 			})
 			seconds(t, s.a.m, s.path(mp4), 4)
 			if c.again {
@@ -296,7 +300,7 @@ func TestRecordingIsNotContinued(t *testing.T) {
 }
 
 func TestResumeOffFinishesAtShutdown(t *testing.T) {
-	s, id := newResumeSite(t, func(st *Settings) { zero := 0; st.ResumeMinutes = &zero }, true)
+	s, id := newResumeSite(t, func(st *store.Settings) { zero := 0; st.ResumeMinutes = &zero }, true)
 	name, _ := s.rec(id)
 	s.a.m.Shutdown(10 * time.Second)
 	if got := s.videos(); !slices.Equal(got, []string{chatStem(name) + ".mp4"}) || s.unfinished() != "{}" {
@@ -314,7 +318,7 @@ func TestResumeTriesAgainAndCanBeStopped(t *testing.T) {
 	waitFor(t, "the failed try", func() bool {
 		s.a.m.mu.Lock()
 		defer s.a.m.mu.Unlock()
-		return !exists(s.file("broken")) && s.a.m.waiting[id] != nil
+		return !fsutil.Exists(s.file("broken")) && s.a.m.waiting[id] != nil
 	})
 	if !s.a.m.ActiveFile(name) {
 		t.Fatal("the file must be kept for the next try")
@@ -402,15 +406,15 @@ func TestResumeSettingAndCatchUp(t *testing.T) {
 		t.Fatal(c, get())
 	}
 	for _, c := range []struct {
-		ch     Channel
+		ch     store.Channel
 		plugin string
 		gap    time.Duration
 		want   string
 	}{
-		{Channel{}, "twitch", 11 * time.Second, "--hls-live-edge 6"},
-		{Channel{}, "kick", 11 * time.Second, "--hls-live-edge 3"},
-		{Channel{}, "twitch", time.Hour, "--hls-live-edge 60"},
-		{Channel{ExtraArgs: "--hls-live-edge 2"}, "twitch", time.Minute, ""},
+		{store.Channel{}, "twitch", 11 * time.Second, "--hls-live-edge 6"},
+		{store.Channel{}, "kick", 11 * time.Second, "--hls-live-edge 3"},
+		{store.Channel{}, "twitch", time.Hour, "--hls-live-edge 60"},
+		{store.Channel{ExtraArgs: "--hls-live-edge 2"}, "twitch", time.Minute, ""},
 	} {
 		if got := strings.Join(catchUp(c.ch, c.plugin, c.gap), " "); got != c.want {
 			t.Errorf("%v: %q", c, got)

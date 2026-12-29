@@ -14,9 +14,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
-func startFTP(t *testing.T, mod func(*Settings)) (*API, string) {
+func startFTP(t *testing.T, mod func(*store.Settings)) (*API, string) {
 	t.Helper()
 	a, _ := testAPI(t)
 	s := a.m.st.Settings()
@@ -130,8 +132,11 @@ func (l *lazyTLS) conn() *tls.Conn {
 	}
 	return l.tc
 }
-func (l *lazyTLS) Read(p []byte) (int, error)  { return l.conn().Read(p) }
+
+func (l *lazyTLS) Read(p []byte) (int, error) { return l.conn().Read(p) }
+
 func (l *lazyTLS) Write(p []byte) (int, error) { return l.conn().Write(p) }
+
 func (l *lazyTLS) Close() error {
 	if l.tc != nil {
 		_ = l.tc.Close()
@@ -296,7 +301,7 @@ func TestFTPAuthAndLockout(t *testing.T) {
 }
 
 func TestFTPReadOnlyAndSettingsChange(t *testing.T) {
-	a, addr := startFTP(t, func(s *Settings) { s.FTPReadOnly = true })
+	a, addr := startFTP(t, func(s *store.Settings) { s.FTPReadOnly = true })
 	os.WriteFile(filepath.Join(a.m.cfg.SavedDir, "r.txt"), []byte("r"), 0o644)
 	f := dialFTP(t, addr)
 	f.login("alice", "s3cret-pass")
@@ -323,7 +328,7 @@ func TestFTPReadOnlyAndSettingsChange(t *testing.T) {
 }
 
 func TestFTPTLSRequired(t *testing.T) {
-	_, addr := startFTP(t, func(s *Settings) { s.FTPRequireTLS = true })
+	_, addr := startFTP(t, func(s *store.Settings) { s.FTPRequireTLS = true })
 	f := dialFTP(t, addr)
 	f.want(534, "USER alice") // plain text logins are refused
 	f.want(234, "AUTH TLS")

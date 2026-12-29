@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Karatells/streamlink-studio/internal/eventlog"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 func TestPluginInstalledAndRefreshedAtStart(t *testing.T) {
@@ -26,7 +29,7 @@ func TestPluginInstalledAndRefreshedAtStart(t *testing.T) {
 	check("update from a version without plugins")
 }
 
-func argsOf(t *testing.T, a *API, ch Channel) (args, conf string) {
+func argsOf(t *testing.T, a *API, ch store.Channel) (args, conf string) {
 	t.Helper()
 	list, cleanup, err := a.m.sl.Args(ch)
 	if err != nil {
@@ -42,7 +45,7 @@ func argsOf(t *testing.T, a *API, ch Channel) (args, conf string) {
 
 func TestPatreonArgsAndSecrecy(t *testing.T) {
 	a, _ := testAPI(t)
-	ch := Channel{ID: "p1", URL: "https://www.patreon.com/CheAnD", Email: "me@example.com"}
+	ch := store.Channel{ID: "p1", URL: "https://www.patreon.com/CheAnD", Email: "me@example.com"}
 	if args, conf := argsOf(t, a, ch); !strings.Contains(args, "--plugin-dir "+a.m.sl.PluginDir()) || conf != "" || a.m.sl.AuthActive(ch) {
 		t.Fatalf("%q %q", args, conf)
 	}
@@ -59,16 +62,16 @@ func TestPatreonArgsAndSecrecy(t *testing.T) {
 	}
 	// a channel's cookies.txt wins, and never becomes a cookie for every host
 	os.MkdirAll(filepath.Join(a.m.cfg.DataDir, "cookies"), 0o755)
-	os.WriteFile(cookiePath(a.m.cfg.DataDir, "p1"), []byte(".patreon.com\tTRUE\t/\tTRUE\t0\tsession_id\tOWNSID\n"), 0o600)
+	os.WriteFile(store.CookiePath(a.m.cfg.DataDir, "p1"), []byte(".patreon.com\tTRUE\t/\tTRUE\t0\tsession_id\tOWNSID\n"), 0o600)
 	ch.HasCookies = true
 	if _, conf := argsOf(t, a, ch); conf != "patreon-session-id=OWNSID\n" {
 		t.Fatalf("%q", conf)
 	}
 	// other platforms see neither the plugin nor the session
-	if args, conf := argsOf(t, a, Channel{ID: "t", URL: "https://twitch.tv/bob"}); strings.Contains(args+conf, "plugin-dir") || strings.Contains(conf, "SID") {
+	if args, conf := argsOf(t, a, store.Channel{ID: "t", URL: "https://twitch.tv/bob"}); strings.Contains(args+conf, "plugin-dir") || strings.Contains(conf, "SID") {
 		t.Fatalf("%q %q", args, conf)
 	}
-	if s := redactSecrets("unrecognized arguments: --patreon-session-id=OWNSID"); strings.Contains(s, "OWNSID") {
+	if s := eventlog.Redact("unrecognized arguments: --patreon-session-id=OWNSID"); strings.Contains(s, "OWNSID") {
 		t.Fatal(s)
 	}
 }
@@ -81,7 +84,7 @@ func TestPatreonNames(t *testing.T) {
 		"https://www.patreon.com/CheAnD/events/123": "CheAnD",
 		"https://www.patreon.com/posts/title-123":   "title-123",
 	} {
-		if got := streamerFromURL(u); got != want {
+		if got := store.StreamerFromURL(u); got != want {
 			t.Errorf("%s: %q, want %q", u, got, want)
 		}
 	}
@@ -113,7 +116,7 @@ HLSStream.parse_variant_playlist = classmethod(lambda cls, *a, **k: {})
 __plugin__ = Patreon`, 1)
 		os.WriteFile(p, []byte(stub), 0o640)
 		os.RemoveAll(filepath.Join(a.m.sl.PluginDir(), "__pycache__"))
-		return a.m.sl.Check(t.Context(), Channel{ID: "p", URL: "https://www.patreon.com/CheAnD/events/123"})
+		return a.m.sl.Check(t.Context(), store.Channel{ID: "p", URL: "https://www.patreon.com/CheAnD/events/123"})
 	}
 	if r := run("True", "live"); !r.Live || r.Plugin != "patreon" || r.Title != "T" {
 		t.Fatalf("live: %+v", r)

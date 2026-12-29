@@ -2,44 +2,23 @@ package main
 
 import (
 	"context"
-	"embed"
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime/debug"
 	"syscall"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/auth"
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/version"
+	"github.com/Karatells/streamlink-studio/web"
 )
-
-// version is overridden at build time: -ldflags "-X main.version=v1.0.0"
-var (
-	version = "dev"
-	commit  = "" // -ldflags "-X main.commit=<sha>"
-)
-
-// currentCommit returns the commit this binary was built from.
-func currentCommit() string {
-	if commit != "" {
-		return commit
-	}
-	if bi, ok := debug.ReadBuildInfo(); ok {
-		for _, s := range bi.Settings {
-			if s.Key == "vcs.revision" {
-				return s.Value
-			}
-		}
-	}
-	return ""
-}
-
-//go:embed all:web
-var webFS embed.FS
 
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
@@ -57,14 +36,14 @@ func main() {
 	flag.StringVar(&cfg.SavedDir, "saved", os.Getenv("STUDIO_SAVED"), "Saved files directory (env STUDIO_SAVED, default <data>/saved)")
 	flag.Parse()
 	if *showVersion {
-		c := currentCommit()
+		c := version.CurrentCommit()
 		if len(c) > 7 {
 			c = c[:7]
 		}
 		if c != "" {
-			fmt.Printf("streamlink-studio %s (%s)\n", version, c)
+			fmt.Printf("streamlink-studio %s (%s)\n", version.Version, c)
 		} else {
-			fmt.Println("streamlink-studio", version)
+			fmt.Println("streamlink-studio", version.Version)
 		}
 		return
 	}
@@ -75,11 +54,11 @@ func main() {
 		cfg.SavedDir = filepath.Join(cfg.DataDir, "saved")
 	}
 	for _, d := range []string{cfg.DataDir, cfg.RecDir, cfg.SavedDir} {
-		if err := ensureDir(d); err != nil {
+		if err := fsutil.EnsureDir(d); err != nil {
 			log.Fatalf("cannot create %s: %v", d, err)
 		}
 	}
-	st, err := OpenStore(filepath.Join(cfg.DataDir, "studio.json"))
+	st, err := store.Open(filepath.Join(cfg.DataDir, "studio.json"))
 	if err != nil {
 		log.Fatalf("open store: %v", err)
 	}
@@ -87,12 +66,8 @@ func main() {
 	_ = os.RemoveAll(filepath.Join(cfg.DataDir, "tmp"))
 
 	m := NewManager(cfg, st)
-	sub, err := fs.Sub(webFS, "web")
-	if err != nil {
-		log.Fatal(err)
-	}
-	static := pwaHeaders(http.FileServer(http.FS(sub)))
-	auth := NewAuth(os.Getenv("STUDIO_USER"), os.Getenv("STUDIO_PASS"), cfg.DataDir)
+	static := pwaHeaders(http.FileServer(http.FS(web.Files)))
+	auth := auth.New(os.Getenv("STUDIO_USER"), os.Getenv("STUDIO_PASS"), cfg.DataDir)
 	upd := NewUpdater(st, m.notes)
 	api := &API{m: m, auth: auth, upd: upd}
 	handler := auth.Middleware(api.Routes(static))
@@ -111,7 +86,7 @@ func main() {
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
-		log.Printf("Streamlink Studio %s listening on %s (data: %s, recordings: %s)", version, cfg.Addr, cfg.DataDir, cfg.RecDir)
+		log.Printf("Streamlink Studio %s listening on %s (data: %s, recordings: %s)", version.Version, cfg.Addr, cfg.DataDir, cfg.RecDir)
 		if !auth.Enabled() {
 			log.Println("WARNING: no STUDIO_USER/STUDIO_PASS set - the panel is open to anyone who can reach it")
 		}

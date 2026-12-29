@@ -3,10 +3,12 @@ package main
 import (
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 func TestGuessLegacy(t *testing.T) {
-	chs := []Channel{
+	chs := []store.Channel{
 		{ID: "1", URL: "https://twitch.tv/shroud", Plugin: "twitch"},
 		{ID: "2", URL: "https://kick.com/xqc", Name: "xQc", Plugin: "kick"},
 		{ID: "3", URL: "https://twitch.tv/a_b", Plugin: "twitch"},

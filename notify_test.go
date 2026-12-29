@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 func types(a *API) []string {
@@ -65,7 +67,7 @@ func TestNotifierCap(t *testing.T) {
 
 func TestStreamEvents(t *testing.T) {
 	a, _ := testAPI(t)
-	ch := Channel{ID: "c1", URL: "https://www.twitch.tv/bob", Name: "bob"}
+	ch := store.Channel{ID: "c1", URL: "https://www.twitch.tv/bob", Name: "bob"}
 	a.m.st.PutChannel(ch)
 	m := a.m
 	check := func(r CheckResult) { m.mu.Lock(); m.rtLocked("c1").checking = true; m.mu.Unlock(); m.applyCheck(ch, r) }

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
 )
 
 func jsonOf(t *testing.T, raw []byte, v any) {
@@ -27,12 +29,12 @@ func TestSafeJoinRejectsEscapes(t *testing.T) {
 		t.Skip("no symlinks")
 	}
 	for _, bad := range []string{"../x", "a/../../x", "a//b/..", ".hidden", "a/.hidden/b", `a\b`, "link/x", "link"} {
-		if _, err := safeJoin(root, bad); err == nil {
+		if _, err := fsutil.SafeJoin(root, bad); err == nil {
 			t.Errorf("%q must be rejected", bad)
 		}
 	}
 	for _, good := range []string{"", "a", "a/b/c.mp4", "Папка/файл.mp4", "new/not/yet/there"} {
-		if _, err := safeJoin(root, good); err != nil {
+		if _, err := fsutil.SafeJoin(root, good); err != nil {
 			t.Errorf("%q must be accepted: %v", good, err)
 		}
 	}

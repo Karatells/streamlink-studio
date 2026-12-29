@@ -2,16 +2,16 @@ package main
 
 import (
 	"errors"
-	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
-	"unicode/utf8"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 // The "Saved" tab is a real directory tree (Config.SavedDir) managed like a
@@ -30,72 +30,7 @@ const (
 
 func isSavedRef(ref string) bool { return strings.HasPrefix(ref, savedPrefix) }
 
-// validName checks one path segment typed by the user (file or folder name).
-func validName(n string) error {
-	if n == "" || n != strings.TrimSpace(n) {
-		return errBad("invalid name")
-	}
-	if len(n) > 255 || !utf8.ValidString(n) || n == "." || n == ".." || strings.HasPrefix(n, ".") ||
-		strings.ContainsAny(n, "/\\\x00") || strings.HasSuffix(n, ".") {
-		return errBad("invalid name")
-	}
-	for _, r := range n {
-		if r < 0x20 || r == 0x7f {
-			return errBad("invalid name")
-		}
-	}
-	return nil
-}
-
-// cleanRel validates a relative path inside the Saved tree ("" = the root).
-func cleanRel(rel string) (string, error) {
-	rel = strings.Trim(rel, "/")
-	if rel == "" {
-		return "", nil
-	}
-	for _, seg := range strings.Split(rel, "/") {
-		if validName(seg) != nil {
-			return "", errBad("invalid path")
-		}
-	}
-	return rel, nil
-}
-
-// safeJoin resolves rel below root and makes sure that neither the path nor a
-// symlink in it leads outside root.
-func safeJoin(root, rel string) (string, error) {
-	rel, err := cleanRel(rel)
-	if err != nil {
-		return "", err
-	}
-	abs := root
-	if rel != "" {
-		abs = filepath.Join(root, filepath.FromSlash(rel))
-	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return "", err
-	}
-	// resolve the deepest existing ancestor
-	p := abs
-	for {
-		real, err := filepath.EvalSymlinks(p)
-		if err == nil {
-			if real != realRoot && !strings.HasPrefix(real, realRoot+string(filepath.Separator)) {
-				return "", errBad("invalid path")
-			}
-			break
-		}
-		next := filepath.Dir(p)
-		if next == p {
-			return "", errBad("invalid path")
-		}
-		p = next
-	}
-	return abs, nil
-}
-
-func (m *Manager) savedAbs(rel string) (string, error) { return safeJoin(m.cfg.SavedDir, rel) }
+func (m *Manager) savedAbs(rel string) (string, error) { return fsutil.SafeJoin(m.cfg.SavedDir, rel) }
 
 // splitRef returns the directory part ("" = recordings dir, "saved/a/b") and base name.
 func splitRef(ref string) (dirRef, name string) {
@@ -118,8 +53,8 @@ func (m *Manager) refPath(ref string) (string, error) {
 	if isSavedRef(ref) {
 		return m.savedAbs(strings.TrimPrefix(ref, savedPrefix))
 	}
-	if !safeRecordingName(ref) {
-		return "", errBad("invalid file name")
+	if !fsutil.SafeName(ref) {
+		return "", httpx.BadRequest("invalid file name")
 	}
 	return filepath.Join(m.cfg.RecDir, ref), nil
 }
@@ -134,118 +69,7 @@ func (m *Manager) dirRefPath(dirRef string) (string, error) {
 	case isSavedRef(dirRef + "/"):
 		return m.savedAbs(strings.TrimPrefix(dirRef, savedPrefix))
 	}
-	return "", errBad("invalid folder")
-}
-
-// ------------------------------------------------------------ file system helpers
-
-func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
-
-// uniqueTarget returns a name that does not exist in dir yet ("a.mp4" -> "a_2.mp4").
-func uniqueTarget(dir, name string, isDir bool) string {
-	if !exists(filepath.Join(dir, name)) {
-		return name
-	}
-	ext := ""
-	base := name
-	if !isDir {
-		ext = filepath.Ext(name)
-		base = strings.TrimSuffix(name, ext)
-	}
-	for i := 2; ; i++ {
-		cand := fmt.Sprintf("%s_%d%s", base, i, ext)
-		if !exists(filepath.Join(dir, cand)) {
-			return cand
-		}
-	}
-}
-
-func copyRegular(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	fi, err := in.Stat()
-	if err != nil {
-		return err
-	}
-	if !fi.Mode().IsRegular() {
-		return errors.New("not a regular file")
-	}
-	tmp := filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+".part")
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := out.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	_ = os.Chtimes(tmp, fi.ModTime(), fi.ModTime())
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
-}
-
-// copyTree copies a directory recursively (symlinks and hidden files are skipped).
-func copyTree(src, dst string) error {
-	if err := os.Mkdir(dst, 0o750); err != nil {
-		return err
-	}
-	es, err := os.ReadDir(src)
-	if err != nil {
-		return err
-	}
-	for _, e := range es {
-		if strings.HasPrefix(e.Name(), ".") || e.Type()&fs.ModeSymlink != 0 {
-			continue
-		}
-		s, d := filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())
-		if e.IsDir() {
-			err = copyTree(s, d)
-		} else {
-			err = copyRegular(s, d)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// moveEntry renames src to dst, falling back to copy + delete across file systems.
-func moveEntry(src, dst string) error {
-	err := os.Rename(src, dst)
-	if err == nil || !errors.Is(err, syscall.EXDEV) {
-		return err
-	}
-	fi, err := os.Lstat(src)
-	if err != nil {
-		return err
-	}
-	if fi.IsDir() {
-		if err := copyTree(src, dst); err != nil {
-			_ = os.RemoveAll(dst)
-			return err
-		}
-		return os.RemoveAll(src)
-	}
-	if err := copyRegular(src, dst); err != nil {
-		return err
-	}
-	return os.Remove(src)
-}
-
-func within(parent, child string) bool {
-	return child == parent || strings.HasPrefix(child, parent+string(filepath.Separator))
+	return "", httpx.BadRequest("invalid folder")
 }
 
 // ------------------------------------------------------------ listing
@@ -275,11 +99,11 @@ type FileListing struct {
 }
 
 // mediaInfo works out streamer / platform / title / start for a media file.
-func mediaInfo(key, name string, mod time.Time, metas map[string]RecMeta, channels []Channel, byID map[string]Channel) (streamer, platform, title string, started time.Time) {
+func mediaInfo(key, name string, mod time.Time, metas map[string]RecMeta, channels []store.Channel, byID map[string]store.Channel) (streamer, platform, title string, started time.Time) {
 	if md, ok := metas[key]; ok && md.Streamer != "" {
 		streamer, platform, title, started = md.Streamer, md.Platform, md.Title, md.Started
 		if c, ok := byID[md.ChannelID]; ok { // follow channel renames
-			streamer = streamerName(c)
+			streamer = store.StreamerName(c)
 		}
 	} else {
 		streamer, platform, started = guessLegacy(name, mod, channels)
@@ -290,8 +114,8 @@ func mediaInfo(key, name string, mod time.Time, metas map[string]RecMeta, channe
 	return
 }
 
-func channelIndex(channels []Channel) map[string]Channel {
-	byID := map[string]Channel{}
+func channelIndex(channels []store.Channel) map[string]store.Channel {
+	byID := map[string]store.Channel{}
 	for _, c := range channels {
 		byID[c.ID] = c
 	}
@@ -300,7 +124,7 @@ func channelIndex(channels []Channel) map[string]Channel {
 
 // ListSaved lists one folder of the Saved tree (folders first, then by name).
 func (m *Manager) ListSaved(rel string) (*FileListing, error) {
-	rel, err := cleanRel(rel)
+	rel, err := fsutil.CleanRel(rel)
 	if err != nil {
 		return nil, err
 	}
@@ -310,10 +134,10 @@ func (m *Manager) ListSaved(rel string) (*FileListing, error) {
 	}
 	fi, err := os.Stat(abs)
 	if err != nil {
-		return nil, httpErr(404, "folder not found")
+		return nil, httpx.NewError(404, "folder not found")
 	}
 	if !fi.IsDir() {
-		return nil, errBad("not a folder")
+		return nil, httpx.BadRequest("not a folder")
 	}
 	es, err := os.ReadDir(abs)
 	if err != nil {
@@ -325,7 +149,7 @@ func (m *Manager) ListSaved(rel string) (*FileListing, error) {
 	out := &FileListing{Path: rel, Entries: []FileEntry{}}
 	stems := map[string]bool{} // chat files belong to their video and are not listed on their own
 	for _, e := range es {
-		if !e.IsDir() && isMediaFile(e.Name()) {
+		if !e.IsDir() && fsutil.IsMedia(e.Name()) {
 			stems[chatStem(e.Name())] = true
 		}
 	}
@@ -358,7 +182,7 @@ func (m *Manager) ListSaved(rel string) (*FileListing, error) {
 		} else {
 			fe.Size = info.Size()
 			fe.Ext = strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
-			fe.Media = isMediaFile(name)
+			fe.Media = fsutil.IsMedia(name)
 			if fe.Media {
 				fe.Streamer, fe.Platform, fe.Title, fe.Started = mediaInfo(savedPrefix+p, name, info.ModTime(), metas, channels, byID)
 				fe.Chat = chatFiles(abs, name)
@@ -422,10 +246,12 @@ type MoveResult struct {
 	From string `json:"from"`
 	To   string `json:"to"`
 }
+
 type FailResult struct {
 	Path  string `json:"path"`
 	Error string `json:"error"`
 }
+
 type OpResult struct {
 	Done   []MoveResult `json:"done"`
 	Failed []FailResult `json:"failed"`
@@ -433,7 +259,7 @@ type OpResult struct {
 
 func (m *Manager) Mkdir(parent, name string) (string, error) {
 	name = strings.TrimSpace(name)
-	if err := validName(name); err != nil {
+	if err := fsutil.ValidName(name); err != nil {
 		return "", err
 	}
 	dir, err := m.savedAbs(parent)
@@ -441,15 +267,15 @@ func (m *Manager) Mkdir(parent, name string) (string, error) {
 		return "", err
 	}
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return "", httpErr(404, "folder not found")
+		return "", httpx.NewError(404, "folder not found")
 	}
-	if exists(filepath.Join(dir, name)) {
-		return "", httpErr(409, "a file or folder with this name already exists")
+	if fsutil.Exists(filepath.Join(dir, name)) {
+		return "", httpx.NewError(409, "a file or folder with this name already exists")
 	}
 	if err := os.Mkdir(filepath.Join(dir, name), 0o750); err != nil {
 		return "", err
 	}
-	p, _ := cleanRel(parent)
+	p, _ := fsutil.CleanRel(parent)
 	if p != "" {
 		p += "/"
 	}
@@ -458,12 +284,12 @@ func (m *Manager) Mkdir(parent, name string) (string, error) {
 
 // RenameSaved renames a file or folder in place (never overwrites).
 func (m *Manager) RenameSaved(rel, newName string) (string, error) {
-	rel, err := cleanRel(rel)
+	rel, err := fsutil.CleanRel(rel)
 	if err != nil || rel == "" {
-		return "", errBad("invalid path")
+		return "", httpx.BadRequest("invalid path")
 	}
 	newName = strings.TrimSpace(newName)
-	if err := validName(newName); err != nil {
+	if err := fsutil.ValidName(newName); err != nil {
 		return "", err
 	}
 	src, err := m.savedAbs(rel)
@@ -472,7 +298,7 @@ func (m *Manager) RenameSaved(rel, newName string) (string, error) {
 	}
 	fi, err := os.Lstat(src)
 	if err != nil {
-		return "", httpErr(404, "not found")
+		return "", httpx.NewError(404, "not found")
 	}
 	dst := filepath.Join(filepath.Dir(src), newName)
 	if dst == src {
@@ -481,8 +307,8 @@ func (m *Manager) RenameSaved(rel, newName string) (string, error) {
 	if err := m.busyErr(savedPrefix + rel); err != nil {
 		return "", err
 	}
-	if exists(dst) && !strings.EqualFold(filepath.Base(src), newName) { // case-only renames are fine
-		return "", httpErr(409, "a file or folder with this name already exists")
+	if fsutil.Exists(dst) && !strings.EqualFold(filepath.Base(src), newName) { // case-only renames are fine
+		return "", httpx.NewError(409, "a file or folder with this name already exists")
 	}
 	if err := os.Rename(src, dst); err != nil {
 		return "", err
@@ -504,21 +330,21 @@ func (m *Manager) RenameSaved(rel, newName string) (string, error) {
 // RenameRecording renames a temporary recording (never overwrites).
 func (m *Manager) RenameRecording(name, newName string) (string, error) {
 	newName = strings.TrimSpace(newName)
-	if !safeRecordingName(name) || validName(newName) != nil || !safeRecordingName(newName) {
-		return "", errBad("invalid name")
+	if !fsutil.SafeName(name) || fsutil.ValidName(newName) != nil || !fsutil.SafeName(newName) {
+		return "", httpx.BadRequest("invalid name")
 	}
 	if newName == name {
 		return name, nil
 	}
 	src, dst := filepath.Join(m.cfg.RecDir, name), filepath.Join(m.cfg.RecDir, newName)
-	if !exists(src) {
-		return "", httpErr(404, "not found")
+	if !fsutil.Exists(src) {
+		return "", httpx.NewError(404, "not found")
 	}
 	if err := m.busyErr(name); err != nil {
 		return "", err
 	}
-	if exists(dst) && !strings.EqualFold(name, newName) {
-		return "", httpErr(409, "a file or folder with this name already exists")
+	if fsutil.Exists(dst) && !strings.EqualFold(name, newName) {
+		return "", httpx.NewError(409, "a file or folder with this name already exists")
 	}
 	if err := os.Rename(src, dst); err != nil {
 		return "", err
@@ -548,7 +374,7 @@ func (m *Manager) CopySaved(paths []string, dest string) (*OpResult, error) {
 }
 
 func (m *Manager) transferSaved(paths []string, dest string, cp bool) (*OpResult, error) {
-	dest, err := cleanRel(dest)
+	dest, err := fsutil.CleanRel(dest)
 	if err != nil {
 		return nil, err
 	}
@@ -557,14 +383,14 @@ func (m *Manager) transferSaved(paths []string, dest string, cp bool) (*OpResult
 		return nil, err
 	}
 	if fi, err := os.Stat(dstDir); err != nil || !fi.IsDir() {
-		return nil, httpErr(404, "destination folder not found")
+		return nil, httpx.NewError(404, "destination folder not found")
 	}
 	res := &OpResult{Done: []MoveResult{}, Failed: []FailResult{}}
 	fail := func(p string, err error) { res.Failed = append(res.Failed, FailResult{p, err.Error()}) }
 	for _, p := range paths {
-		rel, err := cleanRel(p)
+		rel, err := fsutil.CleanRel(p)
 		if err != nil || rel == "" {
-			fail(p, errBad("invalid path"))
+			fail(p, httpx.BadRequest("invalid path"))
 			continue
 		}
 		src, err := m.savedAbs(rel)
@@ -581,7 +407,7 @@ func (m *Manager) transferSaved(paths []string, dest string, cp bool) (*OpResult
 			fail(p, errors.New("not supported"))
 			continue
 		}
-		if fi.IsDir() && within(src, dstDir) {
+		if fi.IsDir() && fsutil.Within(src, dstDir) {
 			fail(p, errors.New("cannot put a folder into itself"))
 			continue
 		}
@@ -595,7 +421,7 @@ func (m *Manager) transferSaved(paths []string, dest string, cp bool) (*OpResult
 				continue
 			}
 		}
-		name := uniqueTarget(dstDir, filepath.Base(src), fi.IsDir())
+		name := fsutil.UniqueTarget(dstDir, filepath.Base(src), fi.IsDir())
 		dst := filepath.Join(dstDir, name)
 		newRel := name
 		if dest != "" {
@@ -603,12 +429,12 @@ func (m *Manager) transferSaved(paths []string, dest string, cp bool) (*OpResult
 		}
 		if cp {
 			if fi.IsDir() {
-				err = copyTree(src, dst)
+				err = fsutil.CopyTree(src, dst)
 				if err != nil {
 					_ = os.RemoveAll(dst)
 				}
 			} else {
-				err = copyRegular(src, dst)
+				err = fsutil.CopyRegular(src, dst)
 			}
 			if err == nil {
 				m.copyMeta(fi.IsDir(), savedPrefix+rel, savedPrefix+newRel)
@@ -617,7 +443,7 @@ func (m *Manager) transferSaved(paths []string, dest string, cp bool) (*OpResult
 				}
 			}
 		} else {
-			err = moveEntry(src, dst)
+			err = fsutil.MoveEntry(src, dst)
 			if err == nil {
 				m.rekey(fi.IsDir(), savedPrefix+rel, savedPrefix+newRel)
 				if !fi.IsDir() {
@@ -646,12 +472,12 @@ func (m *Manager) copyMeta(isDir bool, from, to string) {
 func (m *Manager) DeleteSaved(paths []string) *OpResult {
 	res := &OpResult{Done: []MoveResult{}, Failed: []FailResult{}}
 	for _, p := range paths {
-		rel, err := cleanRel(p)
+		rel, err := fsutil.CleanRel(p)
 		var abs string
 		if err == nil && rel != "" {
 			abs, err = m.savedAbs(rel)
 		} else if err == nil {
-			err = errBad("invalid path")
+			err = httpx.BadRequest("invalid path")
 		}
 		if err == nil {
 			err = m.busyErr(savedPrefix + rel)
@@ -676,7 +502,7 @@ func (m *Manager) DeleteSaved(paths []string) *OpResult {
 
 // SaveRecordings moves recordings into the Saved tree (folder dest, "" = root).
 func (m *Manager) SaveRecordings(names []string, dest string) (*OpResult, error) {
-	dest, err := cleanRel(dest)
+	dest, err := fsutil.CleanRel(dest)
 	if err != nil {
 		return nil, err
 	}
@@ -685,27 +511,27 @@ func (m *Manager) SaveRecordings(names []string, dest string) (*OpResult, error)
 		return nil, err
 	}
 	if fi, err := os.Stat(dstDir); err != nil || !fi.IsDir() {
-		return nil, httpErr(404, "destination folder not found")
+		return nil, httpx.NewError(404, "destination folder not found")
 	}
 	res := &OpResult{Done: []MoveResult{}, Failed: []FailResult{}}
 	for _, n := range names {
 		var err error
-		if !safeRecordingName(n) {
-			err = errBad("invalid file name")
+		if !fsutil.SafeName(n) {
+			err = httpx.BadRequest("invalid file name")
 		} else {
 			err = m.busyErr(n)
 		}
 		if err == nil {
 			src := filepath.Join(m.cfg.RecDir, n)
-			if !exists(src) {
-				err = httpErr(404, "file not found")
+			if !fsutil.Exists(src) {
+				err = httpx.NewError(404, "file not found")
 			} else {
-				name := uniqueTarget(dstDir, n, false)
+				name := fsutil.UniqueTarget(dstDir, n, false)
 				rel := name
 				if dest != "" {
 					rel = dest + "/" + name
 				}
-				if err = moveEntry(src, filepath.Join(dstDir, name)); err == nil {
+				if err = fsutil.MoveEntry(src, filepath.Join(dstDir, name)); err == nil {
 					moveChat(m.cfg.RecDir, n, dstDir, name, false)
 					m.meta.rekey(n, savedPrefix+rel)
 					res.Done = append(res.Done, MoveResult{n, rel})
@@ -722,26 +548,26 @@ func (m *Manager) SaveRecordings(names []string, dest string) (*OpResult, error)
 func (m *Manager) RestoreRecordings(paths []string) *OpResult {
 	res := &OpResult{Done: []MoveResult{}, Failed: []FailResult{}}
 	for _, p := range paths {
-		rel, err := cleanRel(p)
+		rel, err := fsutil.CleanRel(p)
 		var src string
 		if err == nil {
-			if rel == "" || !isMediaFile(rel) {
-				err = errBad("only video files can go back to recordings")
+			if rel == "" || !fsutil.IsMedia(rel) {
+				err = httpx.BadRequest("only video files can go back to recordings")
 			} else {
 				src, err = m.savedAbs(rel)
 			}
 		}
 		if err == nil {
 			if fi, e := os.Lstat(src); e != nil || !fi.Mode().IsRegular() {
-				err = httpErr(404, "file not found")
+				err = httpx.NewError(404, "file not found")
 			}
 		}
 		if err == nil {
 			err = m.busyErr(savedPrefix + rel)
 		}
 		if err == nil {
-			name := uniqueName(m.cfg.RecDir, filepath.Base(src))
-			if err = moveEntry(src, filepath.Join(m.cfg.RecDir, name)); err == nil {
+			name := fsutil.UniqueName(m.cfg.RecDir, filepath.Base(src))
+			if err = fsutil.MoveEntry(src, filepath.Join(m.cfg.RecDir, name)); err == nil {
 				moveChat(filepath.Dir(src), filepath.Base(src), m.cfg.RecDir, name, false)
 				m.meta.rekey(savedPrefix+rel, name)
 				m.freshen(filepath.Join(m.cfg.RecDir, name))
@@ -762,19 +588,19 @@ func (m *Manager) MigrateSaved(listPath string) {
 		return
 	}
 	names := parseNameList(b)
-	if err := ensureDir(m.cfg.SavedDir); err != nil {
+	if err := fsutil.EnsureDir(m.cfg.SavedDir); err != nil {
 		return
 	}
 	for _, n := range names {
-		if !safeRecordingName(n) {
+		if !fsutil.SafeName(n) {
 			continue
 		}
 		src := filepath.Join(m.cfg.RecDir, n)
-		if !exists(src) {
+		if !fsutil.Exists(src) {
 			continue
 		}
-		name := uniqueTarget(m.cfg.SavedDir, n, false)
-		if moveEntry(src, filepath.Join(m.cfg.SavedDir, name)) == nil {
+		name := fsutil.UniqueTarget(m.cfg.SavedDir, n, false)
+		if fsutil.MoveEntry(src, filepath.Join(m.cfg.SavedDir, name)) == nil {
 			m.meta.rekey(n, savedPrefix+name)
 		}
 	}
@@ -783,13 +609,13 @@ func (m *Manager) MigrateSaved(listPath string) {
 
 // MoveRenameSaved moves / renames srcRel to dstRel (a full new path; the target must not exist).
 func (m *Manager) MoveRenameSaved(srcRel, dstRel string) error {
-	srcRel, err := cleanRel(srcRel)
+	srcRel, err := fsutil.CleanRel(srcRel)
 	if err != nil || srcRel == "" {
-		return errBad("invalid path")
+		return httpx.BadRequest("invalid path")
 	}
-	dstRel, err = cleanRel(dstRel)
+	dstRel, err = fsutil.CleanRel(dstRel)
 	if err != nil || dstRel == "" {
-		return errBad("invalid path")
+		return httpx.BadRequest("invalid path")
 	}
 	src, err := m.savedAbs(srcRel)
 	if err != nil {
@@ -801,24 +627,24 @@ func (m *Manager) MoveRenameSaved(srcRel, dstRel string) error {
 	}
 	fi, err := os.Lstat(src)
 	if err != nil || fi.Mode()&fs.ModeSymlink != 0 {
-		return httpErr(404, "not found")
+		return httpx.NewError(404, "not found")
 	}
 	if src == dst {
 		return nil
 	}
 	if pi, err := os.Stat(filepath.Dir(dst)); err != nil || !pi.IsDir() {
-		return httpErr(404, "destination folder not found")
+		return httpx.NewError(404, "destination folder not found")
 	}
-	if exists(dst) && !strings.EqualFold(src, dst) {
-		return httpErr(409, "target already exists")
+	if fsutil.Exists(dst) && !strings.EqualFold(src, dst) {
+		return httpx.NewError(409, "target already exists")
 	}
-	if fi.IsDir() && within(src, dst) {
-		return errBad("cannot put a folder into itself")
+	if fi.IsDir() && fsutil.Within(src, dst) {
+		return httpx.BadRequest("cannot put a folder into itself")
 	}
 	if err := m.busyErr(savedPrefix + srcRel); err != nil {
 		return err
 	}
-	if err := moveEntry(src, dst); err != nil {
+	if err := fsutil.MoveEntry(src, dst); err != nil {
 		return err
 	}
 	if !fi.IsDir() {

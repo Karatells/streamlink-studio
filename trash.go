@@ -9,6 +9,10 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 // Trash. A deleted video (or folder) is moved to a hidden folder of the same
@@ -46,7 +50,7 @@ type TrashItem struct {
 	Meta map[string]RecMeta `json:"meta,omitempty"`
 }
 
-func trashDays(s Settings) int {
+func trashDays(s store.Settings) int {
 	if s.TrashDays <= 0 {
 		return defaultTrashDays
 	}
@@ -67,7 +71,7 @@ func (m *Manager) trashFind(id string) (*TrashItem, string, error) {
 			}
 		}
 	}
-	return nil, "", httpErr(404, "not in the trash any more")
+	return nil, "", httpx.NewError(404, "not in the trash any more")
 }
 
 func readTrashInfo(dir string) *TrashItem {
@@ -106,21 +110,21 @@ func (m *Manager) MoveToTrash(ref string) (*TrashItem, error) {
 		return nil, err
 	}
 	if strings.TrimPrefix(ref, savedPrefix) == "" {
-		return nil, errBad("invalid path")
+		return nil, httpx.BadRequest("invalid path")
 	}
 	fi, err := os.Lstat(src)
 	if err != nil || !(fi.IsDir() && isSavedRef(ref) || fi.Mode().IsRegular()) {
-		return nil, httpErr(404, "file not found")
+		return nil, httpx.NewError(404, "file not found")
 	}
 	if err := m.busyErr(ref); err != nil {
 		return nil, err
 	}
 	name := filepath.Base(src)
-	it := &TrashItem{ID: newID(), Ref: ref, Name: name, Dir: fi.IsDir(), Media: !fi.IsDir() && isMediaFile(name),
+	it := &TrashItem{ID: store.NewID(), Ref: ref, Name: name, Dir: fi.IsDir(), Media: !fi.IsDir() && fsutil.IsMedia(name),
 		Started: fi.ModTime(), Deleted: time.Now(), Meta: map[string]RecMeta{}}
 	metas := m.meta.snapshot()
 	if it.Dir {
-		it.Size = dirSize(src)
+		it.Size = fsutil.DirSize(src)
 		for k, v := range metas {
 			if rest, ok := strings.CutPrefix(k, ref+"/"); ok {
 				it.Meta[rest] = v
@@ -156,13 +160,13 @@ func (m *Manager) MoveToTrash(ref string) (*TrashItem, error) {
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
-	if err := moveEntry(src, filepath.Join(files, name)); err != nil {
+	if err := fsutil.MoveEntry(src, filepath.Join(files, name)); err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
 	if !it.Dir {
 		moveChat(filepath.Dir(src), name, files, name, false)
-		if n := dirSize(files); n != it.Size {
+		if n := fsutil.DirSize(files); n != it.Size {
 			it.Size = n
 			_ = write()
 		}
@@ -183,12 +187,12 @@ func (m *Manager) RestoreTrash(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := ensureDir(dst); err != nil {
+	if err := fsutil.EnsureDir(dst); err != nil {
 		return "", err
 	}
 	files := filepath.Join(dir, "files")
-	name := uniqueTarget(dst, it.Name, it.Dir)
-	if err := moveEntry(filepath.Join(files, it.Name), filepath.Join(dst, name)); err != nil {
+	name := fsutil.UniqueTarget(dst, it.Name, it.Dir)
+	if err := fsutil.MoveEntry(filepath.Join(files, it.Name), filepath.Join(dst, name)); err != nil {
 		return "", err
 	}
 	ref := joinRef(dirRef, name)
@@ -256,12 +260,12 @@ func (m *Manager) trashForSpace(need int64) (freed int64) {
 func (m *Manager) deleteForever(ref string) error {
 	if isSavedRef(ref) {
 		if res := m.DeleteSaved([]string{strings.TrimPrefix(ref, savedPrefix)}); len(res.Failed) > 0 {
-			return errBad(res.Failed[0].Error)
+			return httpx.BadRequest(res.Failed[0].Error)
 		}
 		return nil
 	}
-	if !safeRecordingName(ref) {
-		return errBad("invalid file name")
+	if !fsutil.SafeName(ref) {
+		return httpx.BadRequest("invalid file name")
 	}
 	if err := m.busyErr(ref); err != nil {
 		return err
@@ -277,13 +281,13 @@ func (a *API) libraryDelete(w http.ResponseWriter, r *http.Request) {
 		Refs      []string `json:"refs"`
 		Permanent bool     `json:"permanent"`
 	}
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	refs, err := a.recNames(in.Refs)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	done, ids, failed := []string{}, []string{}, []FailResult{}
@@ -304,7 +308,7 @@ func (a *API) libraryDelete(w http.ResponseWriter, r *http.Request) {
 		done = append(done, ref)
 	}
 	a.m.lib.invalidate()
-	writeJSON(w, 200, map[string]any{"done": done, "trash": ids, "failed": failed})
+	httpx.WriteJSON(w, 200, map[string]any{"done": done, "trash": ids, "failed": failed})
 }
 
 func (a *API) trashList(w http.ResponseWriter, r *http.Request) {
@@ -314,7 +318,7 @@ func (a *API) trashList(w http.ResponseWriter, r *http.Request) {
 		size += items[i].Size
 		items[i].Meta = nil
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "size": size, "days": trashDays(a.m.st.Settings())})
+	httpx.WriteJSON(w, 200, map[string]any{"items": items, "size": size, "days": trashDays(a.m.st.Settings())})
 }
 
 // POST /api/trash/restore {ids} and /api/trash/delete {ids, all}
@@ -324,8 +328,8 @@ func (a *API) trashAction(restore bool) http.HandlerFunc {
 			IDs []string `json:"ids"`
 			All bool     `json:"all"`
 		}
-		if err := readJSON(r, &in); err != nil {
-			writeErr(w, err)
+		if err := httpx.ReadJSON(r, &in); err != nil {
+			httpx.WriteErr(w, err)
 			return
 		}
 		if in.All && !restore {
@@ -334,7 +338,7 @@ func (a *API) trashAction(restore bool) http.HandlerFunc {
 				in.IDs = append(in.IDs, it.ID)
 			}
 		} else if len(in.IDs) == 0 {
-			writeErr(w, errBad("nothing selected"))
+			httpx.WriteErr(w, httpx.BadRequest("nothing selected"))
 			return
 		}
 		done, failed := []string{}, []FailResult{}
@@ -355,6 +359,6 @@ func (a *API) trashAction(restore bool) http.HandlerFunc {
 			done = append(done, res)
 		}
 		a.m.lib.invalidate()
-		writeJSON(w, 200, map[string]any{"done": done, "failed": failed, "freed": freed})
+		httpx.WriteJSON(w, 200, map[string]any{"done": done, "failed": failed, "freed": freed})
 	}
 }

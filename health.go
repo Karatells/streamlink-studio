@@ -6,6 +6,10 @@ import (
 	"os/exec"
 	"strconv"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
 type HealthCheck struct {
@@ -59,11 +63,11 @@ func (m *Manager) Health() Health {
 			add(d.id, "ok", d.dir)
 		}
 	}
-	if d := statDisk(m.cfg.RecDir); d == nil {
+	if d := fsutil.Disk(m.cfg.RecDir); d == nil {
 		add("disk", "warn", "cannot read disk usage")
 	} else {
 		pct := float64(d.Free) / float64(d.Total) * 100
-		detail := fmtBytes(int64(d.Free)) + " free"
+		detail := util.FormatBytes(int64(d.Free)) + " free"
 		switch {
 		case d.Free < 1<<30 || pct < 2:
 			add("disk", "error", detail)
@@ -115,7 +119,7 @@ func (m *Manager) Stalled() bool {
 	return t != 0 && time.Since(time.Unix(0, t)) > 60*time.Second
 }
 
-func (a *API) health(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.m.Health()) }
+func (a *API) health(w http.ResponseWriter, r *http.Request) { httpx.WriteJSON(w, 200, a.m.Health()) }
 
 // healthz is the public liveness probe: it only fails when the poller stalls.
 func (a *API) healthz(w http.ResponseWriter, r *http.Request) {

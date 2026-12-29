@@ -1,4 +1,4 @@
-package main
+package store
 
 import (
 	"crypto/rand"
@@ -116,7 +116,7 @@ func defaultSettings() Settings {
 	}
 }
 
-func OpenStore(path string) (*Store, error) {
+func Open(path string) (*Store, error) {
 	s := &Store{path: path}
 	b, err := os.ReadFile(path)
 	switch {
@@ -153,7 +153,7 @@ func (s *Store) saveLocked() error {
 	return os.Rename(tmp, s.path)
 }
 
-func newID() string {
+func NewID() string {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
@@ -216,8 +216,6 @@ func (s *Store) SetSettings(st Settings) error {
 	return s.saveLocked()
 }
 
-func ensureDir(p string) error { return os.MkdirAll(p, 0o750) }
-
-func cookiePath(dataDir, id string) string {
+func CookiePath(dataDir, id string) string {
 	return filepath.Join(dataDir, "cookies", id+".txt")
 }

@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
 )
 
 // The library is one list of everything on disk: temporary recordings (the
@@ -82,7 +85,7 @@ func (m *Manager) Library() []LibItem {
 		rel = filepath.ToSlash(rel)
 		name := d.Name()
 		it := LibItem{Ref: savedPrefix + rel, Name: name, Folder: strings.TrimSuffix(strings.TrimSuffix(rel, name), "/"), Kept: true,
-			Media: isMediaFile(name), Size: fi.Size(), Started: fi.ModTime(), Ext: strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")}
+			Media: fsutil.IsMedia(name), Size: fi.Size(), Started: fi.ModTime(), Ext: strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")}
 		if it.Media {
 			it.Streamer, it.Platform, it.Title, it.Started = mediaInfo(it.Ref, name, fi.ModTime(), metas, channels, byID)
 			it.Quality = metas[it.Ref].Quality
@@ -111,15 +114,15 @@ func (a *API) library(w http.ResponseWriter, r *http.Request) {
 	for _, t := range trash {
 		tsize += t.Size
 	}
-	writeJSON(w, 200, map[string]any{"items": a.m.Library(), "folders": a.m.SavedTree(),
-		"trash": map[string]any{"count": len(trash), "size": tsize}, "disk": statDisk(a.m.cfg.RecDir)})
+	httpx.WriteJSON(w, 200, map[string]any{"items": a.m.Library(), "folders": a.m.SavedTree(),
+		"trash": map[string]any{"count": len(trash), "size": tsize}, "disk": fsutil.Disk(a.m.cfg.RecDir)})
 }
 
 // POST /api/library/rename {ref, name} works for both kinds of videos.
 func (a *API) libraryRename(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Ref, Name string }
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	var ref string
@@ -132,11 +135,11 @@ func (a *API) libraryRename(w http.ResponseWriter, r *http.Request) {
 		ref, err = a.m.RenameRecording(in.Ref, in.Name)
 	}
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	a.m.lib.invalidate()
-	writeJSON(w, 200, map[string]string{"ref": ref})
+	httpx.WriteJSON(w, 200, map[string]string{"ref": ref})
 }
 
 // GET /api/activity?ref=<name | saved/path>&bins=96: chat messages per time slice.
@@ -144,11 +147,11 @@ func (a *API) activity(w http.ResponseWriter, r *http.Request) {
 	ref := r.URL.Query().Get("ref")
 	p, err := a.m.refPath(ref)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
-		writeErr(w, httpErr(404, "file not found"))
+		httpx.WriteErr(w, httpx.NewError(404, "file not found"))
 		return
 	}
 	n := min(max(queryInt(r, "bins", 96), 10), 400)
@@ -166,5 +169,5 @@ func (a *API) activity(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, 200, map[string]any{"bins": bins, "messages": len(msgs), "duration": dur})
+	httpx.WriteJSON(w, 200, map[string]any{"bins": bins, "messages": len(msgs), "duration": dur})
 }

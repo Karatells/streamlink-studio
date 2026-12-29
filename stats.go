@@ -3,23 +3,17 @@ package main
 import (
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
 )
 
 var processStart = time.Now()
-
-type diskStat struct {
-	Path  string `json:"path"`
-	Total uint64 `json:"total"`
-	Used  uint64 `json:"used"`
-	Free  uint64 `json:"free"`
-}
 
 type groupStat struct {
 	Name  string `json:"name"`
@@ -31,17 +25,6 @@ type dayStat struct {
 	Date  string `json:"date"`
 	Count int    `json:"count"`
 	Size  int64  `json:"size"`
-}
-
-func statDisk(path string) *diskStat {
-	var s syscall.Statfs_t
-	if err := syscall.Statfs(path, &s); err != nil {
-		return nil
-	}
-	bs := uint64(s.Bsize)
-	total, free := s.Blocks*bs, s.Bavail*bs
-	used := (s.Blocks - s.Bfree) * bs
-	return &diskStat{Path: path, Total: total, Used: used, Free: free}
 }
 
 // readProcFloat returns the first number of a /proc file ("12.3 4.5" -> 12.3).
@@ -77,19 +60,6 @@ func readMeminfo() (total, avail uint64) {
 		}
 	}
 	return
-}
-
-func dirSize(dir string) int64 {
-	var n int64
-	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if fi, e := d.Info(); e == nil {
-				n += fi.Size()
-			}
-		}
-		return nil
-	})
-	return n
 }
 
 func topGroups(m map[string]*groupStat, limit int) []groupStat {
@@ -166,15 +136,15 @@ func (m *Manager) Stats() map[string]any {
 	savedCount, savedSize = lib.saved, lib.savedBytes
 
 	// the app's own files (database, sessions, cookies, ...), without the recordings
-	dataSize := dirSize(m.cfg.DataDir)
+	dataSize := fsutil.DirSize(m.cfg.DataDir)
 	if strings.HasPrefix(m.cfg.RecDir, m.cfg.DataDir) {
-		dataSize -= dirSize(m.cfg.RecDir)
+		dataSize -= fsutil.DirSize(m.cfg.RecDir)
 	}
 	if strings.HasPrefix(m.cfg.SavedDir, m.cfg.DataDir) {
 		dataSize -= savedSize
 	}
 
-	disk := statDisk(m.cfg.RecDir)
+	disk := fsutil.Disk(m.cfg.RecDir)
 	// days until the disk is full at the pace of the last 7 days (0 = unknown)
 	var daysLeft float64
 	if disk != nil && week > 0 {
@@ -211,6 +181,6 @@ func (m *Manager) Stats() map[string]any {
 	}
 }
 
-func (a *API) stats(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.m.Stats()) }
+func (a *API) stats(w http.ResponseWriter, r *http.Request) { httpx.WriteJSON(w, 200, a.m.Stats()) }
 
 func ymdGo(t time.Time) string { return t.Local().Format("2006-01-02") }

@@ -23,6 +23,11 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/util"
+	"github.com/Karatells/streamlink-studio/internal/version"
 )
 
 const (
@@ -175,7 +180,7 @@ type ApplyState struct {
 }
 
 type Updater struct {
-	st        *Store
+	st        *store.Store
 	notes     *Notifier
 	api, repo string
 	exe       string // override of the running executable (tests)
@@ -190,7 +195,7 @@ type Updater struct {
 	notified  string // version already announced
 }
 
-func NewUpdater(st *Store, notes *Notifier) *Updater {
+func NewUpdater(st *store.Store, notes *Notifier) *Updater {
 	u := &Updater{st: st, notes: notes, api: defaultAPI, repo: defaultRepo, client: &http.Client{Timeout: updateHTTPTimout}}
 	if v := os.Getenv("STUDIO_UPDATE_API"); v != "" { // for tests / GitHub Enterprise
 		u.api = strings.TrimRight(v, "/")
@@ -208,7 +213,7 @@ func installedChannel() string {
 	if c := strings.ToLower(strings.TrimSpace(os.Getenv("STUDIO_CHANNEL"))); validChannel(c) {
 		return c
 	}
-	return inferChannel(version)
+	return inferChannel(version.Version)
 }
 
 func (u *Updater) channel() string {
@@ -234,6 +239,7 @@ type ghRelease struct {
 }
 
 var shaInBody = regexp.MustCompile(`@ ([0-9a-fA-F]{7,40})`)
+
 var fullSHA = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 
 func (g ghRelease) info() *ReleaseInfo {
@@ -261,7 +267,7 @@ func (u *Updater) getJSON(ctx context.Context, p string, v any) error {
 		return err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "streamlink-studio/"+version)
+	req.Header.Set("User-Agent", "streamlink-studio/"+version.Version)
 	resp, err := u.client.Do(req)
 	if err != nil {
 		return err
@@ -323,11 +329,11 @@ func (u *Updater) latestFor(ctx context.Context, channel string) (*ReleaseInfo, 
 
 // isNewer decides whether latest should be offered for the running build.
 func isNewer(channel string, latest *ReleaseInfo) bool {
-	if version == "dev" { // development build: never nag
+	if version.Version == "dev" { // development build: never nag
 		return false
 	}
 	if channel == "nightly" {
-		cur := currentCommit()
+		cur := version.CurrentCommit()
 		if cur == "" || latest.Commit == "" {
 			return false
 		}
@@ -337,7 +343,7 @@ func isNewer(channel string, latest *ReleaseInfo) bool {
 	if !ok {
 		return false
 	}
-	cv, ok := parseSemver(version)
+	cv, ok := parseSemver(version.Version)
 	if !ok { // e.g. a nightly build switching to stable/beta
 		return true
 	}
@@ -447,7 +453,7 @@ func (u *Updater) canUpdate() (bool, string) {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return false, "unsupported_platform"
 	}
-	if version == "dev" && u.exe == "" {
+	if version.Version == "dev" && u.exe == "" {
 		return false, "dev_build"
 	}
 	exe, err := u.exePath()
@@ -477,17 +483,17 @@ func (u *Updater) fail(err error) {
 // Apply starts the update in the background. Progress is read via Status.
 func (u *Updater) Apply() error {
 	if ok, reason := u.canUpdate(); !ok {
-		return httpErr(409, "one-click update unavailable: "+reason)
+		return httpx.NewError(409, "one-click update unavailable: "+reason)
 	}
 	u.mu.Lock()
 	if s := u.apply.State; s == "downloading" || s == "verifying" || s == "installing" || s == "restarting" {
 		u.mu.Unlock()
-		return httpErr(409, "an update is already in progress")
+		return httpx.NewError(409, "an update is already in progress")
 	}
 	c, have := u.check, u.haveCheck
 	u.mu.Unlock()
 	if !have || c.Latest == nil || !c.Available {
-		return httpErr(409, "no update available - check for updates first")
+		return httpx.NewError(409, "no update available - check for updates first")
 	}
 	rel := c.Latest
 	u.setApply(func(a *ApplyState) { *a = ApplyState{State: "downloading", Version: rel.Tag} })
@@ -514,7 +520,7 @@ func (u *Updater) download(ctx context.Context, raw string, dst string, report f
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "streamlink-studio/"+version)
+	req.Header.Set("User-Agent", "streamlink-studio/"+version.Version)
 	cl := &http.Client{} // no overall timeout: the archive may be large; ctx bounds it
 	resp, err := cl.Do(req)
 	if err != nil {
@@ -682,7 +688,7 @@ func (u *Updater) run(rel *ReleaseInfo) error {
 	out, err := exec.CommandContext(vctx, newBin, "-version").CombinedOutput()
 	vcancel()
 	if err != nil || !strings.HasPrefix(string(out), binaryName) {
-		return fmt.Errorf("the downloaded binary does not run on this system: %s", lastLine(string(out)))
+		return fmt.Errorf("the downloaded binary does not run on this system: %s", util.LastLine(string(out)))
 	}
 
 	// keep the current binary as .prev (rollback) and swap atomically
@@ -700,7 +706,7 @@ func (u *Updater) run(rel *ReleaseInfo) error {
 		_ = os.Remove(staged)
 		return fmt.Errorf("replace binary: %w", err)
 	}
-	log.Printf("updated %s -> %s", version, rel.Tag)
+	log.Printf("updated %s -> %s", version.Version, rel.Tag)
 
 	if u.noRestart {
 		u.setApply(func(a *ApplyState) { a.State = "restart_manual" })
@@ -746,7 +752,7 @@ func (u *Updater) Status() map[string]any {
 	check, have, apply := u.check, u.haveCheck, u.apply
 	u.mu.Unlock()
 	st := map[string]any{
-		"current": map[string]any{"version": version, "commit": currentCommit(), "installed_channel": installedChannel(),
+		"current": map[string]any{"version": version.Version, "commit": version.CurrentCommit(), "installed_channel": installedChannel(),
 			"os": runtime.GOOS, "arch": runtime.GOARCH},
 		"channel":    ch,
 		"can_update": can,

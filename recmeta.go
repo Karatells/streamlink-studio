@@ -8,6 +8,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 // RecMeta describes a recording independently of its file name, so changing the
@@ -204,6 +207,7 @@ func (ms *metaStore) pruneMissing(exists func(key string) bool) {
 // ---------------------------------------------------------------- legacy
 
 var dateInName = regexp.MustCompile(`(\d{4})-(\d{2})-(\d{2})[ _T-](\d{2})[-.:](\d{2})[-.:](\d{2})`)
+
 var dateOnlyInName = regexp.MustCompile(`(\d{4})-(\d{2})-(\d{2})`)
 
 // parseDateFromName extracts a start time from names like ..._2026-11-06_13-11-57...
@@ -254,7 +258,7 @@ var knownPlatforms = map[string]bool{"twitch": true, "youtube": true, "kick": tr
 // guessLegacy infers streamer/started for files without metadata (recorded by
 // older versions or copied in by hand). It does not rely on the streamer being
 // the first part of the name, so any file-name template works.
-func guessLegacy(name string, fallbackTime time.Time, channels []Channel) (streamer, platform string, started time.Time) {
+func guessLegacy(name string, fallbackTime time.Time, channels []store.Channel) (streamer, platform string, started time.Time) {
 	stem := strings.TrimSuffix(name, filepath.Ext(name))
 	started = fallbackTime
 	cut := len(stem)
@@ -264,8 +268,8 @@ func guessLegacy(name string, fallbackTime time.Time, channels []Channel) (strea
 	// 1) a known channel name appearing anywhere in the name (longest wins)
 	best := -1
 	for i, c := range channels {
-		n := sanitizeFilename(streamerName(c))
-		if containsWord(stem, n) && (best < 0 || len(n) > len(sanitizeFilename(streamerName(channels[best])))) {
+		n := fsutil.Sanitize(store.StreamerName(c))
+		if containsWord(stem, n) && (best < 0 || len(n) > len(fsutil.Sanitize(store.StreamerName(channels[best])))) {
 			best = i
 		}
 	}
@@ -273,9 +277,9 @@ func guessLegacy(name string, fallbackTime time.Time, channels []Channel) (strea
 		c := channels[best]
 		pl := c.Plugin
 		if pl == "" {
-			pl = detectPlatform(c.URL)
+			pl = store.DetectPlatform(c.URL)
 		}
-		return streamerName(c), pl, started
+		return store.StreamerName(c), pl, started
 	}
 	// 2) whatever precedes the date, minus platform words
 	var keep []string

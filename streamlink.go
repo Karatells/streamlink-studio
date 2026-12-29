@@ -12,6 +12,11 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/eventlog"
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
 type CheckResult struct {
@@ -28,11 +33,11 @@ type CheckResult struct {
 
 // Streamlink builds its command lines and asks it about channels.
 type Streamlink struct {
-	st      *Store
+	st      *store.Store
 	dataDir string
 }
 
-func NewStreamlink(st *Store, dataDir string) *Streamlink {
+func NewStreamlink(st *store.Store, dataDir string) *Streamlink {
 	return &Streamlink{st: st, dataDir: dataDir}
 }
 
@@ -67,11 +72,11 @@ func oneLine(s string) string {
 }
 
 // AuthActive reports whether any credential will be used for the channel.
-func (s *Streamlink) AuthActive(ch Channel) bool {
+func (s *Streamlink) AuthActive(ch store.Channel) bool {
 	st := s.st.Settings()
 	plugin := ch.Plugin
 	if plugin == "" {
-		plugin = detectPlatform(ch.URL)
+		plugin = store.DetectPlatform(ch.URL)
 	}
 	if plugin == "patreon" {
 		return s.PatreonSession(ch) != ""
@@ -88,12 +93,12 @@ func (s *Streamlink) AuthActive(ch Channel) bool {
 // Args returns the streamlink options for a channel. Secrets (tokens,
 // cookies, passwords, proxy credentials) go into a private temporary config
 // file passed with --config so they do not show up in the process list.
-func (s *Streamlink) Args(ch Channel) ([]string, func(), error) {
+func (s *Streamlink) Args(ch store.Channel) ([]string, func(), error) {
 	st := s.st.Settings()
 	noop := func() {}
 	plugin := ch.Plugin
 	if plugin == "" {
-		plugin = detectPlatform(ch.URL)
+		plugin = store.DetectPlatform(ch.URL)
 	}
 	var args, secret []string
 
@@ -150,9 +155,9 @@ func (s *Streamlink) Args(ch Channel) ([]string, func(), error) {
 	if plugin == "patreon" {
 		// handled above
 	} else if ch.HasCookies {
-		cpath = cookiePath(s.dataDir, ch.ID)
+		cpath = store.CookiePath(s.dataDir, ch.ID)
 	} else if st.HasCookies {
-		cpath = cookiePath(s.dataDir, "global")
+		cpath = store.CookiePath(s.dataDir, "global")
 	}
 	if cpath != "" {
 		host := ""
@@ -178,7 +183,7 @@ func (s *Streamlink) Args(ch Channel) ([]string, func(), error) {
 		return args, noop, nil
 	}
 	tmpDir := filepath.Join(s.dataDir, "tmp")
-	if err := ensureDir(tmpDir); err != nil {
+	if err := fsutil.EnsureDir(tmpDir); err != nil {
 		return nil, noop, err
 	}
 	f, err := os.CreateTemp(tmpDir, "run-*.conf")
@@ -197,7 +202,7 @@ func (s *Streamlink) Args(ch Channel) ([]string, func(), error) {
 // ------------------------------------------------------------------ check
 
 // Check asks streamlink whether the channel is live (streamlink --json).
-func (s *Streamlink) Check(ctx context.Context, ch Channel) CheckResult {
+func (s *Streamlink) Check(ctx context.Context, ch store.Channel) CheckResult {
 	args, cleanup, err := s.Args(ch)
 	defer cleanup()
 	if err != nil {
@@ -225,14 +230,14 @@ func (s *Streamlink) Check(ctx context.Context, ch Channel) CheckResult {
 		} `json:"metadata"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &j); err != nil {
-		msg := lastLine(errb.String())
+		msg := util.LastLine(errb.String())
 		if msg == "" && runErr != nil {
 			msg = runErr.Error()
 		}
 		if msg == "" {
 			msg = "unexpected streamlink output"
 		}
-		msg = redactSecrets(msg) // argument errors quote the options, secrets included
+		msg = eventlog.Redact(msg) // argument errors quote the options, secrets included
 		return CheckResult{Error: msg, AuthError: looksLikeAuthError(msg)}
 	}
 	res := CheckResult{Plugin: j.Plugin, Title: j.Metadata.Title}

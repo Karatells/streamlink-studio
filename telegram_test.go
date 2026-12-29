@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 const tgTestToken = "123456:ABCdefGhIJKlmnoPQRstuVWxyz0123456789"
@@ -189,7 +191,7 @@ func TestTelegramControlGating(t *testing.T) {
 	if !strings.Contains(f.lastText(), "read-only") || len(api.m.st.Channels()) != 0 {
 		t.Fatalf("read-only mode must refuse /add: %q", f.lastText())
 	}
-	ch := Channel{ID: "c1", URL: "https://twitch.tv/bob", AuthMode: "global", AutoRecord: true}
+	ch := store.Channel{ID: "c1", URL: "https://twitch.tv/bob", AuthMode: "global", AutoRecord: true}
 	_ = api.m.st.PutChannel(ch)
 	tg.handle(cbq(111, "rec:c1"))
 	found := false
@@ -220,7 +222,7 @@ func TestTelegramNotificationsFilteredAndLocalized(t *testing.T) {
 	s := api.m.st.Settings()
 	s.TelegramTypes, s.TelegramLang = []string{"stream_live"}, "ru"
 	_ = api.m.st.SetSettings(s)
-	ch := Channel{ID: "c1", URL: "https://twitch.tv/bob", AuthMode: "global"}
+	ch := store.Channel{ID: "c1", URL: "https://twitch.tv/bob", AuthMode: "global"}
 	_ = api.m.st.PutChannel(ch)
 
 	api.m.notes.Notify("rec_failed", "twitch", map[string]string{"channel": "bob", "error": "x"}, "")
@@ -310,10 +312,10 @@ func TestTelegramViewsAreComplete(t *testing.T) {
 		s.TelegramLang, s.TelegramTypes = lang, []string{} // keep async notifications out of the reply count
 		_ = api.m.st.SetSettings(s)
 		api.m.cnt.Inc("streamlink_studio_checks_total", "result", "live")
-		_ = api.m.st.PutChannel(Channel{ID: "c1", URL: "https://twitch.tv/bob<b>", AuthMode: "global", AutoRecord: true})
+		_ = api.m.st.PutChannel(store.Channel{ID: "c1", URL: "https://twitch.tv/bob<b>", AuthMode: "global", AutoRecord: true})
 		mkVideo(t, filepath.Join(api.m.cfg.RecDir, "bob_a.mp4"), "red")
 		api.m.notes.Notify("stream_live", "twitch", map[string]string{"channel": "bob"}, "")
-		api.m.elog.Add(Channel{ID: "c1", URL: "https://twitch.tv/bob"}, "check", "warn", "a <script> & b", "")
+		api.m.elog.Add(store.Channel{ID: "c1", URL: "https://twitch.tv/bob"}, "check", "warn", "a <script> & b", "")
 		api.m.lastTick.Store(time.Now().UnixNano())
 		for _, cmd := range []string{"/help", "/status", "/channels", "/recording", "/recordings", "/stats", "/jobs", "/log all", "/notifications", "/health", "/notify", "/add", "/whoami", "/bogus"} {
 			n := len(f.sent())

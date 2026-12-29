@@ -1,9 +1,11 @@
-package main
+package i18n
 
 import (
 	"encoding/json"
 	"strings"
 	"sync"
+
+	"github.com/Karatells/streamlink-studio/web"
 )
 
 // Locales gives the server (Gotify, Telegram) access to the same translation
@@ -13,7 +15,7 @@ type Locales struct {
 	m  map[string]map[string]string
 }
 
-var locs = &Locales{m: map[string]map[string]string{}}
+var Default = &Locales{m: map[string]map[string]string{}}
 
 func validLangCode(l string) bool {
 	if l == "" || len(l) > 10 {
@@ -35,7 +37,7 @@ func (l *Locales) get(lang string) map[string]string {
 	}
 	m := map[string]string{}
 	if validLangCode(lang) {
-		if b, err := webFS.ReadFile("web/locales/" + lang + ".json"); err == nil {
+		if b, err := web.Files.ReadFile("locales/" + lang + ".json"); err == nil {
 			_ = json.Unmarshal(b, &m)
 		}
 	}

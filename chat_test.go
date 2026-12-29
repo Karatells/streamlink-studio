@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 func TestParseIRCAndMessages(t *testing.T) {
@@ -183,7 +186,7 @@ func TestChatCapturedDuringRecording(t *testing.T) {
 	var video string
 	es, _ := os.ReadDir(rec)
 	for _, e := range es {
-		if isMediaFile(e.Name()) {
+		if fsutil.IsMedia(e.Name()) {
 			video = e.Name()
 		}
 	}
@@ -250,7 +253,7 @@ func TestChatCapturedDuringRecording(t *testing.T) {
 	os.WriteFile(filepath.Join(rec, "x.mp4"), []byte("v"), 0o644)
 	os.WriteFile(filepath.Join(rec, "x.chat.txt"), []byte("c"), 0o644)
 	call(t, a, "POST", "/api/recordings/delete", map[string]any{"names": []string{"x.mp4"}})
-	if exists(filepath.Join(rec, "x.chat.txt")) {
+	if fsutil.Exists(filepath.Join(rec, "x.chat.txt")) {
 		t.Fatal("chat not deleted with the recording")
 	}
 }
@@ -268,7 +271,7 @@ func chatFilesIn(dir string) []string {
 
 func TestChatNotCapturedWhenOffOrOtherPlatform(t *testing.T) {
 	a, _ := testAPI(t)
-	tw := Channel{URL: "https://twitch.tv/bob"}
+	tw := store.Channel{URL: "https://twitch.tv/bob"}
 	if l, _ := a.m.chatWanted(tw); l != "" {
 		t.Fatal("must be off by default")
 	}
@@ -282,7 +285,7 @@ func TestChatNotCapturedWhenOffOrOtherPlatform(t *testing.T) {
 	if l, _ := a.m.chatWanted(tw); l != "" {
 		t.Fatal("per-channel off must win")
 	}
-	if l, _ := a.m.chatWanted(Channel{URL: "https://youtube.com/@bob", Chat: "on"}); l != "" {
+	if l, _ := a.m.chatWanted(store.Channel{URL: "https://youtube.com/@bob", Chat: "on"}); l != "" {
 		t.Fatal("only Twitch is supported")
 	}
 	if c, _ := call(t, a, "PUT", "/api/settings", map[string]any{"chat_formats": []string{"docx"}}); c != 400 {

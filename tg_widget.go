@@ -12,6 +12,10 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/i18n"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 // Telegram widgets (https://core.telegram.org/bots/widgets): /dashboard sends a
@@ -62,7 +66,7 @@ func clipRunes(s string, n int) string {
 func round1(f float64) float64 { return float64(int(f*10+0.5)) / 10 }
 
 // widgetData returns the state; ts and note are left out when zero/empty (change detection).
-func (t *Telegram) widgetData(s Settings, note string, ts int64, noQ bool) (string, int, int) {
+func (t *Telegram) widgetData(s store.Settings, note string, ts int64, noQ bool) (string, int, int) {
 	type row struct {
 		id, name string
 		st       int
@@ -96,7 +100,7 @@ func (t *Telegram) widgetData(s Settings, note string, ts int64, noQ bool) (stri
 	if noQ {
 		st.NQ = 1
 	}
-	if d := statDisk(t.m.cfg.RecDir); d != nil && d.Total > 0 {
+	if d := fsutil.Disk(t.m.cfg.RecDir); d != nil && d.Total > 0 {
 		st.D = [2]float64{round1(float64(d.Free) / (1 << 30)), round1(float64(d.Total) / (1 << 30))}
 	}
 	for _, j := range t.m.Jobs() {
@@ -121,10 +125,10 @@ func (t *Telegram) widgetData(s Settings, note string, ts int64, noQ bool) (stri
 
 var widgetLabelKeys = []string{"rec", "stop", "none", "free", "jobs", "upd", "err", "more", "ro"}
 
-func (t *Telegram) widgetHTML(s Settings) string {
+func (t *Telegram) widgetHTML(s store.Settings) string {
 	labels := map[string]string{}
 	for _, k := range widgetLabelKeys {
-		labels[k] = locs.Tr(s.TelegramLang, "tg_w_"+k)
+		labels[k] = i18n.Default.Tr(s.TelegramLang, "tg_w_"+k)
 	}
 	return strings.Replace(widgetTemplate, "__L__", jsonCompact(labels), 1)
 }
@@ -295,7 +299,7 @@ func (t *Telegram) RunWidgets(ctx context.Context) {
 	}
 }
 
-func (t *Telegram) widgetsSync(s Settings) {
+func (t *Telegram) widgetsSync(s store.Settings) {
 	t.wmu.Lock()
 	n := len(t.wr.at)
 	t.wmu.Unlock()
@@ -340,7 +344,7 @@ func widgetErrText(err error) string {
 // cmdDashboard sends (or replaces) the dashboard widget of a chat. If Telegram
 // refuses INPUT_MEDIA_WIDGET_NOT_ALLOWED, it is tried once more as a display-only
 // widget (no allow_queries); if that fails too, the plain status is shown.
-func (t *Telegram) cmdDashboard(s Settings, chat int64) {
+func (t *Telegram) cmdDashboard(s store.Settings, chat int64) {
 	send := func(noQ bool) (tgMessage, error) {
 		data, live, rec := t.widgetData(s, "", time.Now().Unix(), noQ)
 		var res tgMessage
@@ -354,12 +358,12 @@ func (t *Telegram) cmdDashboard(s Settings, chat int64) {
 	res, err := send(false)
 	var te *tgError
 	if errors.As(err, &te) && te.Code == 400 && strings.Contains(te.Desc, "WIDGET_NOT_ALLOWED") {
-		t.m.elog.Add(Channel{}, "system", "warn", "telegram: widget with requests refused, retrying display-only", te.Desc)
+		t.m.elog.Add(store.Channel{}, "system", "warn", "telegram: widget with requests refused, retrying display-only", te.Desc)
 		noQ = true
 		res, err = send(true)
 	}
 	if err != nil {
-		t.m.elog.Add(Channel{}, "system", "warn", "telegram: sendWidget failed", err.Error())
+		t.m.elog.Add(store.Channel{}, "system", "warn", "telegram: sendWidget failed", err.Error())
 		text, k := t.viewStatus(s)
 		_ = t.send(chat, esc(t.tr(s, "tg_w_unavail", "error", widgetErrText(err)))+"\n\n"+text, k)
 		return
@@ -378,7 +382,7 @@ type tgWidgetQuery struct {
 }
 
 // onWidgetQuery answers a tap in the widget (within Telegram's 15 s limit).
-func (t *Telegram) onWidgetQuery(s Settings, q *tgWidgetQuery) {
+func (t *Telegram) onWidgetQuery(s store.Settings, q *tgWidgetQuery) {
 	answer := func(data string) {
 		p := map[string]any{"widget_query_id": q.ID}
 		if data != "" {

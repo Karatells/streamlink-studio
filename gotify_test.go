@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 type gotifyMsg struct {
@@ -146,7 +148,7 @@ func TestGotifyTestEndpointAndRetry(t *testing.T) {
 		}
 	}))
 	defer flaky.Close()
-	g := NewGotify(func() Settings { return Settings{GotifyOn: true, GotifyURL: flaky.URL, GotifyToken: "k"} })
+	g := NewGotify(func() store.Settings { return store.Settings{GotifyOn: true, GotifyURL: flaky.URL, GotifyToken: "k"} })
 	g.retryGap = 10 * time.Millisecond
 	g.Enqueue(Notification{Type: "job_done", Level: "success", Params: map[string]string{"kind": "merge", "output": "a.mp4"}})
 	for i := 0; i < 100 && hits.Load() < 2; i++ {

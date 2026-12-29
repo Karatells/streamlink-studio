@@ -13,6 +13,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/i18n"
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
 // Telegram bot: long-polling client (no webhook, so it works behind NAT).
@@ -35,22 +40,26 @@ type tgUser struct {
 	Username  string `json:"username"`
 	FirstName string `json:"first_name"`
 }
+
 type tgChat struct {
 	ID   int64  `json:"id"`
 	Type string `json:"type"`
 }
+
 type tgMessage struct {
 	MessageID int64   `json:"message_id"`
 	From      *tgUser `json:"from"`
 	Chat      tgChat  `json:"chat"`
 	Text      string  `json:"text"`
 }
+
 type tgCallback struct {
 	ID      string     `json:"id"`
 	From    tgUser     `json:"from"`
 	Message *tgMessage `json:"message"`
 	Data    string     `json:"data"`
 }
+
 type tgUpdate struct {
 	UpdateID int64          `json:"update_id"`
 	Message  *tgMessage     `json:"message"`
@@ -59,6 +68,7 @@ type tgUpdate struct {
 }
 
 type tgBtn struct{ T, D, U string }
+
 type kbd [][]tgBtn
 
 func (k kbd) markup() any {
@@ -173,13 +183,6 @@ func (t *Telegram) record(err error) {
 	t.lastErr, t.lastErrAt = err.Error(), time.Now()
 }
 
-func sleepCtx(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
-	}
-}
-
 // me validates a token and returns the bot's username.
 func (t *Telegram) me(ctx context.Context, token string) (string, error) {
 	var me struct {
@@ -191,10 +194,10 @@ func (t *Telegram) me(ctx context.Context, token string) (string, error) {
 	return me.Username, nil
 }
 
-func (t *Telegram) setCommands(ctx context.Context, s Settings) {
+func (t *Telegram) setCommands(ctx context.Context, s store.Settings) {
 	cmds := []map[string]string{}
 	for _, c := range tgMenu {
-		cmds = append(cmds, map[string]string{"command": c, "description": locs.Tr(s.TelegramLang, "tg_cmd_"+c)})
+		cmds = append(cmds, map[string]string{"command": c, "description": i18n.Default.Tr(s.TelegramLang, "tg_cmd_"+c)})
 	}
 	if err := t.call(ctx, s.TelegramToken, "setMyCommands", map[string]any{"commands": cmds}, nil, 15*time.Second); err == nil {
 		t.mu.Lock()
@@ -213,14 +216,14 @@ func (t *Telegram) Run(ctx context.Context) {
 		s := t.m.st.Settings()
 		if !s.TelegramOn || s.TelegramToken == "" {
 			synced = ""
-			sleepCtx(ctx, 3*time.Second)
+			util.Sleep(ctx, 3*time.Second)
 			continue
 		}
 		if synced != s.TelegramToken {
 			name, err := t.me(ctx, s.TelegramToken)
 			if err != nil {
 				t.record(err)
-				sleepCtx(ctx, 15*time.Second)
+				util.Sleep(ctx, 15*time.Second)
 				continue
 			}
 			t.mu.Lock()
@@ -258,11 +261,11 @@ func (t *Telegram) Run(ctx context.Context) {
 				t.mu.Unlock()
 			case errors.As(err, &te) && te.Code == 401:
 				synced = ""
-				sleepCtx(ctx, 30*time.Second)
+				util.Sleep(ctx, 30*time.Second)
 			case errors.As(err, &te) && te.Code == 409: // another process polls with the same token
-				sleepCtx(ctx, 10*time.Second)
+				util.Sleep(ctx, 10*time.Second)
 			default:
-				sleepCtx(ctx, 5*time.Second)
+				util.Sleep(ctx, 5*time.Second)
 			}
 			continue
 		}
@@ -272,7 +275,7 @@ func (t *Telegram) Run(ctx context.Context) {
 			t.safeHandle(u)
 		}
 		if t.pollWait == 0 {
-			sleepCtx(ctx, 200*time.Millisecond)
+			util.Sleep(ctx, 200*time.Millisecond)
 		}
 	}
 }
@@ -289,7 +292,7 @@ func (t *Telegram) allowedUpdates() []string {
 func (t *Telegram) safeHandle(u tgUpdate) {
 	defer func() {
 		if r := recover(); r != nil {
-			t.m.elog.Add(Channel{}, "system", "error", "telegram handler crashed", fmt.Sprint(r))
+			t.m.elog.Add(store.Channel{}, "system", "error", "telegram handler crashed", fmt.Sprint(r))
 		}
 	}()
 	t.handle(u)
@@ -365,7 +368,7 @@ func (t *Telegram) callRetry(method string, p map[string]any) error {
 
 func (t *Telegram) startWorker() { t.once.Do(func() { go t.worker() }) }
 
-func tgTypeOn(s Settings, typ string) bool {
+func tgTypeOn(s store.Settings, typ string) bool {
 	if s.TelegramTypes == nil {
 		return true
 	}
@@ -406,10 +409,10 @@ func (t *Telegram) worker() {
 			if ch, ok := t.m.st.Channel(n.Params["channel_id"]); ok {
 				var row []tgBtn
 				if s.TelegramControl && n.Params["recording"] == "" {
-					row = append(row, tgBtn{T: locs.Tr(s.TelegramLang, "tg_btn_record"), D: "rec:" + ch.ID})
+					row = append(row, tgBtn{T: i18n.Default.Tr(s.TelegramLang, "tg_btn_record"), D: "rec:" + ch.ID})
 				}
 				if strings.HasPrefix(ch.URL, "http") {
-					row = append(row, tgBtn{T: locs.Tr(s.TelegramLang, "tg_btn_open"), U: ch.URL})
+					row = append(row, tgBtn{T: i18n.Default.Tr(s.TelegramLang, "tg_btn_open"), U: ch.URL})
 				}
 				if len(row) > 0 {
 					k = kbd{row}
@@ -438,7 +441,7 @@ func (t *Telegram) Status() map[string]any {
 }
 
 // Test checks the token and greets every allowed user.
-func (t *Telegram) Test(ctx context.Context, s Settings) (map[string]any, error) {
+func (t *Telegram) Test(ctx context.Context, s store.Settings) (map[string]any, error) {
 	name, err := t.me(ctx, s.TelegramToken)
 	if err != nil {
 		t.record(err)
@@ -451,7 +454,7 @@ func (t *Telegram) Test(ctx context.Context, s Settings) (map[string]any, error)
 	res := map[string]any{"ok": true, "username": name}
 	sentTo, failedTo := []int64{}, []int64{}
 	for _, uid := range s.TelegramUsers {
-		p := map[string]any{"chat_id": uid, "parse_mode": "HTML", "text": "✅ " + html.EscapeString(locs.Tr(s.TelegramLang, "tg_test_msg"))}
+		p := map[string]any{"chat_id": uid, "parse_mode": "HTML", "text": "✅ " + html.EscapeString(i18n.Default.Tr(s.TelegramLang, "tg_test_msg"))}
 		if t.call(ctx, s.TelegramToken, "sendMessage", p, nil, 15*time.Second) == nil {
 			sentTo = append(sentTo, uid)
 		} else {
@@ -463,7 +466,7 @@ func (t *Telegram) Test(ctx context.Context, s Settings) (map[string]any, error)
 }
 
 func (a *API) telegramStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, a.tg.Status())
+	httpx.WriteJSON(w, 200, a.tg.Status())
 }
 
 // telegramTest checks the token (posted or saved) and greets every allowed user.
@@ -472,8 +475,8 @@ func (a *API) telegramTest(w http.ResponseWriter, r *http.Request) {
 		Token *string `json:"token"`
 		Lang  *string `json:"lang"`
 	}
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	s := a.m.st.Settings()
@@ -484,13 +487,13 @@ func (a *API) telegramTest(w http.ResponseWriter, r *http.Request) {
 		s.TelegramLang = *in.Lang
 	}
 	if !tgTokenRe.MatchString(s.TelegramToken) {
-		writeErr(w, errBad("that does not look like a Telegram bot token (123456:ABC...)"))
+		httpx.WriteErr(w, httpx.BadRequest("that does not look like a Telegram bot token (123456:ABC...)"))
 		return
 	}
 	res, err := a.tg.Test(r.Context(), s)
 	if err != nil {
-		writeErr(w, httpErr(502, err.Error()))
+		httpx.WriteErr(w, httpx.NewError(502, err.Error()))
 		return
 	}
-	writeJSON(w, 200, res)
+	httpx.WriteJSON(w, 200, res)
 }

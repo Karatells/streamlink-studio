@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 func put(t *testing.T, p string) {
@@ -81,7 +84,7 @@ func TestTrashRoundTrip(t *testing.T) {
 	}
 	for _, p := range []string{filepath.Join(rec, "a_2.mp4"), filepath.Join(rec, "a_2.chat.txt"),
 		filepath.Join(saved, "Games", "b.mp4"), filepath.Join(saved, "Games", "b.chat.jsonl"), filepath.Join(saved, "notes.pdf")} {
-		if !exists(p) {
+		if !fsutil.Exists(p) {
 			t.Error("not restored:", p)
 		}
 	}
@@ -114,7 +117,7 @@ func TestTrashRefusesBusyAndBadRefs(t *testing.T) {
 			t.Errorf("purged %q", id)
 		}
 	}
-	if !exists(filepath.Join(rec, "busy.mp4")) {
+	if !fsutil.Exists(filepath.Join(rec, "busy.mp4")) {
 		t.Fatal("file lost")
 	}
 }
@@ -124,7 +127,7 @@ func TestTrashExpiresAndPermanentDelete(t *testing.T) {
 	for _, n := range []string{"old.mp4", "gone.mp4"} {
 		put(t, filepath.Join(rec, n))
 	}
-	if del(t, a, true, "gone.mp4"); exists(filepath.Join(rec, "gone.mp4")) || len(a.m.Trash()) != 0 {
+	if del(t, a, true, "gone.mp4"); fsutil.Exists(filepath.Join(rec, "gone.mp4")) || len(a.m.Trash()) != 0 {
 		t.Fatal("permanent delete must not use the trash")
 	}
 	del(t, a, false, "old.mp4")
@@ -202,7 +205,7 @@ func TestLibraryRename(t *testing.T) {
 		t.Fatal(c, string(b))
 	}
 	md := a.m.meta.snapshot()["Мой финал.mp4"]
-	if !exists(filepath.Join(rec, "Мой финал.chat.txt")) || md.Streamer != "bob" || md.Title != "" {
+	if !fsutil.Exists(filepath.Join(rec, "Мой финал.chat.txt")) || md.Streamer != "bob" || md.Title != "" {
 		t.Fatalf("chat or metadata lost: %+v", md)
 	}
 }
@@ -212,7 +215,7 @@ func TestChannelPatreonSession(t *testing.T) {
 	s := a.m.st.Settings()
 	s.PatreonSession = "global"
 	a.m.st.SetSettings(s)
-	ch := Channel{Plugin: "patreon"}
+	ch := store.Channel{Plugin: "patreon"}
 	if a.m.sl.PatreonSession(ch) != "global" {
 		t.Fatal("global session not used")
 	}

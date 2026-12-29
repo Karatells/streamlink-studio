@@ -20,6 +20,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
 // Chat capture: while a Twitch stream is being recorded, its chat is read over
@@ -100,7 +103,7 @@ func hasSiblingVideo(dir, videoName string) bool {
 	stem := chatStem(videoName)
 	es, _ := os.ReadDir(dir)
 	for _, e := range es {
-		if e.Name() != videoName && isMediaFile(e.Name()) && chatStem(e.Name()) == stem {
+		if e.Name() != videoName && fsutil.IsMedia(e.Name()) && chatStem(e.Name()) == stem {
 			return true
 		}
 	}
@@ -110,27 +113,27 @@ func hasSiblingVideo(dir, videoName string) bool {
 // moveChat moves (or copies) a video's chat files next to its new location.
 // They are copied anyway while another video in srcDir still uses them.
 func moveChat(srcDir, srcName, dstDir, dstName string, cp bool) {
-	if !isMediaFile(srcName) {
+	if !fsutil.IsMedia(srcName) {
 		return
 	}
 	cp = cp || hasSiblingVideo(srcDir, srcName)
 	for _, f := range chatFiles(srcDir, srcName) {
 		src := filepath.Join(srcDir, chatName(chatStem(srcName), f))
 		dst := filepath.Join(dstDir, chatName(chatStem(dstName), f))
-		if src == dst || exists(dst) {
+		if src == dst || fsutil.Exists(dst) {
 			continue
 		}
 		if cp {
-			_ = copyRegular(src, dst)
+			_ = fsutil.CopyRegular(src, dst)
 		} else {
-			_ = moveEntry(src, dst)
+			_ = fsutil.MoveEntry(src, dst)
 		}
 	}
 }
 
 // removeChat deletes a video's chat files unless another video still uses them.
 func removeChat(dir, videoName string) {
-	if !isMediaFile(videoName) || hasSiblingVideo(dir, videoName) {
+	if !fsutil.IsMedia(videoName) || hasSiblingVideo(dir, videoName) {
 		return
 	}
 	for _, f := range chatFiles(dir, videoName) {
@@ -631,7 +634,7 @@ func (cr *chatRecorder) run(ctx context.Context) {
 		if time.Since(began) > time.Minute {
 			backoff = 2 * time.Second
 		}
-		sleepCtx(ctx, backoff+time.Duration(rand.Intn(1000))*time.Millisecond)
+		util.Sleep(ctx, backoff+time.Duration(rand.Intn(1000))*time.Millisecond)
 		if backoff < 30*time.Second {
 			backoff *= 2
 		}

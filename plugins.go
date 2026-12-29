@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"embed"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 // Streamlink plugins that are not part of streamlink itself. They are embedded
@@ -27,7 +30,7 @@ func (s *Streamlink) PluginDir() string {
 // installPlugins writes the embedded plugins that are missing or outdated.
 func (s *Streamlink) installPlugins() error {
 	dir := s.PluginDir()
-	if err := ensureDir(dir); err != nil {
+	if err := fsutil.EnsureDir(dir); err != nil {
 		return err
 	}
 	es, err := pluginFS.ReadDir("plugins")
@@ -58,13 +61,13 @@ func (s *Streamlink) installPlugins() error {
 
 // PatreonSession returns the session_id used for a channel: its own one, its own
 // cookies.txt, the global setting, or the global cookies.txt (in this order).
-func (s *Streamlink) PatreonSession(ch Channel) string {
+func (s *Streamlink) PatreonSession(ch store.Channel) string {
 	if ch.PatreonSession != "" {
 		return ch.PatreonSession
 	}
 	st := s.st.Settings()
 	fromFile := func(id string) string {
-		cs, _ := parseNetscapeCookies(cookiePath(s.dataDir, id), "www.patreon.com")
+		cs, _ := parseNetscapeCookies(store.CookiePath(s.dataDir, id), "www.patreon.com")
 		for _, c := range cs {
 			if c.Name == "session_id" {
 				return c.Value
@@ -90,19 +93,7 @@ func (s *Streamlink) PatreonSession(ch Channel) string {
 func cleanPatreonSession(raw string) (string, error) {
 	v := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(raw), "session_id="), ";")
 	if len(v) > 1024 || strings.ContainsAny(v, " \t\r\n;,\"'") {
-		return "", errBad("that does not look like a Patreon session_id cookie value")
+		return "", httpx.BadRequest("that does not look like a Patreon session_id cookie value")
 	}
 	return v, nil
-}
-
-// patreonCreator extracts the creator from a patreon.com URL ("" = not in the URL).
-func patreonCreator(u *url.URL) string {
-	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if len(segs) > 1 && (segs[0] == "c" || segs[0] == "cw") {
-		segs = segs[1:]
-	}
-	if segs[0] == "posts" { // /posts/<title>-<id> does not name the creator
-		return ""
-	}
-	return segs[0]
 }

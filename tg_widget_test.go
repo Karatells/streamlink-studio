@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 func (f *fakeTG) last(method string) *tgCall {
@@ -49,7 +51,7 @@ func TestWidgetHTMLLimits(t *testing.T) {
 func TestWidgetStateFitsAndIsPublicSafe(t *testing.T) {
 	api, _ := setupTG(t, true, 111)
 	for i := 0; i < 80; i++ {
-		_ = api.m.st.PutChannel(Channel{ID: fmt.Sprintf("%012d", i), URL: fmt.Sprintf("https://twitch.tv/some_long_streamer_name_%d", i), OAuthToken: "SECRET-TOKEN", AuthMode: "global"})
+		_ = api.m.st.PutChannel(store.Channel{ID: fmt.Sprintf("%012d", i), URL: fmt.Sprintf("https://twitch.tv/some_long_streamer_name_%d", i), OAuthToken: "SECRET-TOKEN", AuthMode: "global"})
 	}
 	data, _, _ := api.tg.widgetData(api.m.st.Settings(), "note", 123, false)
 	if len(data) > 1024 {
@@ -66,7 +68,7 @@ func TestWidgetStateFitsAndIsPublicSafe(t *testing.T) {
 
 func TestWidgetDashboardCommand(t *testing.T) {
 	api, f := setupTG(t, true, 111)
-	_ = api.m.st.PutChannel(Channel{ID: "c1", URL: "https://twitch.tv/bob", AuthMode: "global"})
+	_ = api.m.st.PutChannel(store.Channel{ID: "c1", URL: "https://twitch.tv/bob", AuthMode: "global"})
 	api.tg.handle(msg(999, 999, "private", "/dashboard"))
 	api.tg.handle(msg(111, -100123, "supergroup", "/dashboard"))
 	if f.count("sendWidget") != 0 {
@@ -91,7 +93,7 @@ func TestWidgetDashboardCommand(t *testing.T) {
 
 func TestWidgetRetriesDisplayOnlyWhenQueriesRefused(t *testing.T) {
 	api, f := setupTG(t, true, 111)
-	_ = api.m.st.PutChannel(Channel{ID: "c1", URL: "https://twitch.tv/bob", AuthMode: "global"})
+	_ = api.m.st.PutChannel(store.Channel{ID: "c1", URL: "https://twitch.tv/bob", AuthMode: "global"})
 	f.reject = func(method string, p map[string]any) string {
 		if method == "sendWidget" && p["allow_queries"] == true {
 			return "Bad Request: INPUT_MEDIA_WIDGET_NOT_ALLOWED"
@@ -143,7 +145,7 @@ func TestWidgetDashboardFallsBackWhenUnsupported(t *testing.T) {
 
 func TestWidgetQueries(t *testing.T) {
 	api, f := setupTG(t, true, 111)
-	_ = api.m.st.PutChannel(Channel{ID: "c1", URL: "https://twitch.tv/bob", AuthMode: "global"})
+	_ = api.m.st.PutChannel(store.Channel{ID: "c1", URL: "https://twitch.tv/bob", AuthMode: "global"})
 	tg := api.tg
 
 	tg.handle(wq(999, "r"))
@@ -182,7 +184,7 @@ func TestWidgetQueries(t *testing.T) {
 	if st.RO != 1 || st.M == "" || api.m.ActiveFile("") {
 		t.Fatalf("%+v", st)
 	}
-	if api.m.View(Channel{ID: "c1"}).Status == StatusRecording {
+	if api.m.View(store.Channel{ID: "c1"}).Status == StatusRecording {
 		t.Fatal("must not record in read-only mode")
 	}
 }
@@ -200,7 +202,7 @@ func TestWidgetSyncOnChangeAndHeartbeat(t *testing.T) {
 	if f.count("editMessageWidgetData") != 1 {
 		t.Fatal("unchanged state must not be pushed again")
 	}
-	_ = api.m.st.PutChannel(Channel{ID: "c9", URL: "https://twitch.tv/new", AuthMode: "global"})
+	_ = api.m.st.PutChannel(store.Channel{ID: "c9", URL: "https://twitch.tv/new", AuthMode: "global"})
 	tg.widgetsSync(s)
 	if f.count("editMessageWidgetData") != 2 {
 		t.Fatal("a change must be pushed")

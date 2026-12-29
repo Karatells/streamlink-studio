@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/i18n"
 )
 
 // Notification types. The UI builds the (translated) text from the type and params.
@@ -185,27 +188,27 @@ func (n Notification) Text(lang string) (title, msg string) {
 		"input": p["input"], "output": p["output"], "version": p["version"],
 		"count": p["count"], "size": p["size"], "free": p["free"], "limit": p["limit"]}
 	if p["kind"] != "" {
-		vars["kind"] = locs.Tr(lang, "job_"+p["kind"])
+		vars["kind"] = i18n.Default.Tr(lang, "job_"+p["kind"])
 	}
 	if p["channel"] != "" && n.Type == "update_available" {
-		vars["channel_type"] = locs.Tr(lang, "upd_ch_"+p["channel"])
+		vars["channel_type"] = i18n.Default.Tr(lang, "upd_ch_"+p["channel"])
 		vars["channel"] = ""
 	}
-	msg = locs.Fill(lang, "ntf_"+n.Type, vars)
+	msg = i18n.Default.Fill(lang, "ntf_"+n.Type, vars)
 	if n.Type == "stream_live" && p["recording"] != "" {
-		msg += " · " + locs.Tr(lang, "ntf_recording_started")
+		msg += " · " + i18n.Default.Tr(lang, "ntf_recording_started")
 	}
 	if n.Platform != "" {
 		msg += " [" + n.Platform + "]"
 	}
-	return locs.Tr(lang, "ntf_type_"+n.Type), msg
+	return i18n.Default.Tr(lang, "ntf_type_"+n.Type), msg
 }
 
 // ------------------------------------------------------------- HTTP
 
 func (a *API) listNotifications(w http.ResponseWriter, r *http.Request) {
 	items, lastRead := a.m.notes.List()
-	writeJSON(w, 200, map[string]any{"items": items, "last_read": lastRead, "types": notifyTypes})
+	httpx.WriteJSON(w, 200, map[string]any{"items": items, "last_read": lastRead, "types": notifyTypes})
 }
 
 func (a *API) readNotifications(w http.ResponseWriter, r *http.Request) {

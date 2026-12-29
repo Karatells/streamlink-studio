@@ -15,6 +15,10 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
 // Continuing a recording after a restart of the panel.
@@ -32,7 +36,7 @@ const (
 	resumeCheckEvery     = 15 * time.Second // how often a channel with a waiting recording is checked
 )
 
-func resumeMinutes(s Settings) int {
+func resumeMinutes(s store.Settings) int {
 	if s.ResumeMinutes == nil {
 		return defaultResumeMinutes
 	}
@@ -51,18 +55,18 @@ type recPart struct {
 
 // activeRec is a recording that is not finished yet.
 type activeRec struct {
-	Channel  Channel   `json:"-"`
-	ID       string    `json:"channel_id"`
-	URL      string    `json:"url"`
-	Tmp      string    `json:"file"`
-	Final    string    `json:"final"`
-	StreamID string    `json:"stream_id,omitempty"`
-	Stream   string    `json:"stream,omitempty"` // the real stream behind "best"
-	PID      int       `json:"pid,omitempty"`
-	Meta     RecMeta   `json:"meta"`
-	Parts    []recPart `json:"parts"`
-	Ended    bool      `json:"ended,omitempty"`     // recorded completely, only the processing is left
-	ChatDone bool      `json:"chat_done,omitempty"` // chat times already follow the joined video
+	Channel  store.Channel `json:"-"`
+	ID       string        `json:"channel_id"`
+	URL      string        `json:"url"`
+	Tmp      string        `json:"file"`
+	Final    string        `json:"final"`
+	StreamID string        `json:"stream_id,omitempty"`
+	Stream   string        `json:"stream,omitempty"` // the real stream behind "best"
+	PID      int           `json:"pid,omitempty"`
+	Meta     RecMeta       `json:"meta"`
+	Parts    []recPart     `json:"parts"`
+	Ended    bool          `json:"ended,omitempty"`     // recorded completely, only the processing is left
+	ChatDone bool          `json:"chat_done,omitempty"` // chat times already follow the joined video
 }
 
 // activeStore keeps the unfinished recordings on disk, by file name.
@@ -123,7 +127,7 @@ func (s *activeStore) remove(name string) {
 // loadActive picks up what the previous run left behind.
 func (m *Manager) loadActive() {
 	for name, a := range m.active.data {
-		if a.Tmp != name || !safeRecordingName(name) || len(a.Parts) == 0 {
+		if a.Tmp != name || !fsutil.SafeName(name) || len(a.Parts) == 0 {
 			m.active.remove(name)
 			continue
 		}
@@ -138,7 +142,7 @@ func (m *Manager) loadActive() {
 		}
 		ch, ok := m.st.Channel(a.ID)
 		if !ok {
-			ch = Channel{ID: a.ID, URL: a.URL, Name: a.Meta.Streamer}
+			ch = store.Channel{ID: a.ID, URL: a.URL, Name: a.Meta.Streamer}
 		}
 		a.Channel = ch
 		m.meta.set([]string{a.Tmp, a.Final}, a.Meta) // the entry of the final name is dropped while that file does not exist
@@ -221,7 +225,7 @@ func (m *Manager) finishWaiting(a *activeRec, why string) {
 	if a == nil {
 		return
 	}
-	log.Printf("[%s] %s is not continued: %s", streamerName(a.Channel), a.Tmp, why)
+	log.Printf("[%s] %s is not continued: %s", store.StreamerName(a.Channel), a.Tmp, why)
 	if !a.Ended {
 		m.cnt.Inc("streamlink_studio_recordings_finished_total", "result", "ok")
 		m.elog.Add(a.Channel, "record", "info", "recording finished after a restart -> "+a.Tmp, why)
@@ -238,7 +242,7 @@ func sameStream(a, b string) bool { return a == "" || b == "" || a == b }
 // catchUp asks for the seconds missed during the restart: sites keep the last
 // part of a stream in the playlist. A little too much is fine, the overlap is cut
 // when the parts are joined.
-func catchUp(ch Channel, plugin string, gap time.Duration) []string {
+func catchUp(ch store.Channel, plugin string, gap time.Duration) []string {
 	if strings.Contains(ch.ExtraArgs, "--hls-live-edge") {
 		return nil
 	}
@@ -254,7 +258,7 @@ func catchUp(ch Channel, plugin string, gap time.Duration) []string {
 
 // finalize turns a completely recorded .ts into the final file.
 func (m *Manager) finalize(a activeRec) {
-	ch, who := a.Channel, streamerName(a.Channel)
+	ch, who := a.Channel, store.StreamerName(a.Channel)
 	a.Ended = true
 	a.PID = 0
 	m.active.put(a)
@@ -406,7 +410,7 @@ func (m *Manager) joinParts(j *Job, path string, parts []partInfo, dst string) e
 	}
 	var cmds []*exec.Cmd
 	var wg sync.WaitGroup // progress readers
-	tails := make([]*tailBuf, len(parts))
+	tails := make([]*util.TailBuf, len(parts))
 	took := make([]float64, len(parts))
 	stopAll := func() {
 		closeAll()
@@ -445,7 +449,7 @@ func (m *Manager) joinParts(j *Job, path string, parts []partInfo, dst string) e
 			return fail(err)
 		}
 		cmds = append(cmds, c)
-		tails[i] = &tailBuf{}
+		tails[i] = &util.TailBuf{}
 		wg.Add(1)
 		go func() { // messages and progress share one pipe
 			defer wg.Done()
@@ -465,7 +469,7 @@ func (m *Manager) joinParts(j *Job, path string, parts []partInfo, dst string) e
 		total += length
 	}
 	dir := filepath.Join(m.cfg.DataDir, "tmp")
-	err := ensureDir(dir)
+	err := fsutil.EnsureDir(dir)
 	var lf *os.File
 	if err == nil {
 		lf, err = os.CreateTemp(dir, "join-*.txt")
@@ -493,7 +497,7 @@ func (m *Manager) joinParts(j *Job, path string, parts []partInfo, dst string) e
 		var bad error
 		for i, c := range cmds {
 			if err := c.Wait(); err != nil && bad == nil {
-				bad = fmt.Errorf("part %d: %s", i+1, orDefault(lastLine(tails[i].String()), err.Error()))
+				bad = fmt.Errorf("part %d: %s", i+1, util.OrDefault(util.LastLine(tails[i].String()), err.Error()))
 			}
 		}
 		pos := 0.0
@@ -526,7 +530,7 @@ func (m *Manager) alignChat(a activeRec, parts []partInfo) {
 		if err != nil {
 			continue
 		}
-		if err := writeFileAtomic(name, retimeChat(f, b, at)); err != nil {
+		if err := fsutil.WriteAtomic(name, retimeChat(f, b, at)); err != nil {
 			m.elog.Add(a.Channel, "chat", "warn", "could not adjust the chat times", err.Error())
 		}
 	}
@@ -561,7 +565,7 @@ func (m *Manager) awaitQuit(rec *Rec) {
 
 // keepWaiting leaves a recording unfinished when it was interrupted by a restart,
 // or when continuing it did not work at the first try.
-func (m *Manager) keepWaiting(ch Channel, rec *Rec, size int64, output string) bool {
+func (m *Manager) keepWaiting(ch store.Channel, rec *Rec, size int64, output string) bool {
 	m.mu.Lock()
 	stopped := rec.stopped
 	m.mu.Unlock()
@@ -572,7 +576,7 @@ func (m *Manager) keepWaiting(ch Channel, rec *Rec, size int64, output string) b
 	a.PID = 0
 	if m.quitting() {
 		m.active.put(a)
-		m.elog.Add(ch, "record", "info", fmt.Sprintf("recording interrupted by a restart (%s)", fmtBytes(size)), output)
+		m.elog.Add(ch, "record", "info", fmt.Sprintf("recording interrupted by a restart (%s)", util.FormatBytes(size)), output)
 		return true
 	}
 	last := len(a.Parts) - 1

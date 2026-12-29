@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/Karatells/streamlink-studio/internal/httpx"
 )
 
 // Smart moments: bursts of chat activity usually mark the funny / hype parts of
@@ -183,25 +185,25 @@ func (a *API) moments(w http.ResponseWriter, r *http.Request) {
 	ref := r.URL.Query().Get("ref")
 	p, err := a.m.refPath(ref)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
-		writeErr(w, httpErr(404, "file not found"))
+		httpx.WriteErr(w, httpx.NewError(404, "file not found"))
 		return
 	}
 	cp := filepath.Join(filepath.Dir(p), chatName(chatStem(filepath.Base(p)), "jsonl"))
 	if fi, err := os.Lstat(cp); err != nil || !fi.Mode().IsRegular() {
-		writeErr(w, httpErr(404, "no chat saved for this video (enable the JSONL format in the chat settings)"))
+		httpx.WriteErr(w, httpx.NewError(404, "no chat saved for this video (enable the JSONL format in the chat settings)"))
 		return
 	}
 	msgs, err := readChatJSONL(cp)
 	if err != nil {
-		writeErr(w, err)
+		httpx.WriteErr(w, err)
 		return
 	}
 	dur := a.m.probeDuration(p)
-	writeJSON(w, 200, map[string]any{"moments": detectMoments(msgs, dur, queryInt(r, "n", momentDefault), r.URL.Query().Get("sens")),
+	httpx.WriteJSON(w, 200, map[string]any{"moments": detectMoments(msgs, dur, queryInt(r, "n", momentDefault), r.URL.Query().Get("sens")),
 		"messages": len(msgs), "duration": dur})
 }
 
@@ -216,12 +218,12 @@ func (a *API) momentClips(w http.ResponseWriter, r *http.Request) {
 		Mode string  `json:"mode"`
 		Dest *string `json:"dest"`
 	}
-	if err := readJSON(r, &in); err != nil {
-		writeErr(w, err)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	if len(in.Clips) == 0 || len(in.Clips) > momentMaxN {
-		writeErr(w, errBad("choose 1-"+strconv.Itoa(momentMaxN)+" clips"))
+		httpx.WriteErr(w, httpx.BadRequest("choose 1-"+strconv.Itoa(momentMaxN)+" clips"))
 		return
 	}
 	jobs := []*Job{}
@@ -230,14 +232,14 @@ func (a *API) momentClips(w http.ResponseWriter, r *http.Request) {
 		j, err := a.m.TrimNamed(in.Ref, c.Start, c.End, in.Mode, in.Dest, label)
 		if err != nil {
 			if len(jobs) == 0 {
-				writeErr(w, err)
+				httpx.WriteErr(w, err)
 				return
 			}
 			break
 		}
 		jobs = append(jobs, j)
 	}
-	writeJSON(w, 202, jobs)
+	httpx.WriteJSON(w, 202, jobs)
 }
 
 func clockLabel(sec float64) string {

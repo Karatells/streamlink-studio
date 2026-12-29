@@ -13,6 +13,13 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/eventlog"
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/metrics"
+	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
 type Config struct {
@@ -64,7 +71,7 @@ type Runtime struct {
 
 type Manager struct {
 	cfg       Config
-	st        *Store
+	st        *store.Store
 	sl        *Streamlink
 	mu        sync.Mutex
 	rt        map[string]*Runtime
@@ -73,8 +80,8 @@ type Manager struct {
 	notes     *Notifier
 	gotify    *Gotify
 	enc       chan struct{} // one compression at a time
-	elog      *EventLog
-	cnt       *Counters
+	elog      *eventlog.Log
+	cnt       *metrics.Counters
 	extraSink func(Notification) // Telegram; set once before Run
 	lib       libCache
 	thumbs    *thumbCache
@@ -89,12 +96,12 @@ type Manager struct {
 	quitOnce   sync.Once
 }
 
-func NewManager(cfg Config, st *Store) *Manager {
+func NewManager(cfg Config, st *store.Store) *Manager {
 	ms := openMeta(filepath.Join(cfg.DataDir, "recordings.json"))
 	m := &Manager{cfg: cfg, st: st, sl: NewStreamlink(st, cfg.DataDir), rt: map[string]*Runtime{}, meta: ms, thumbs: newThumbCache(),
 		active: openActive(filepath.Join(cfg.DataDir, "active.json")), waiting: map[string]*activeRec{}, quit: make(chan struct{})}
 	if cfg.SavedDir != "" {
-		_ = ensureDir(cfg.SavedDir)
+		_ = fsutil.EnsureDir(cfg.SavedDir)
 		m.MigrateSaved(filepath.Join(cfg.DataDir, "saved.json"))
 	}
 	ms.pruneMissing(func(key string) bool {
@@ -102,16 +109,16 @@ func NewManager(cfg Config, st *Store) *Manager {
 		if rel, ok := strings.CutPrefix(key, savedPrefix); ok {
 			p = filepath.Join(cfg.SavedDir, filepath.FromSlash(rel))
 		}
-		return exists(p)
+		return fsutil.Exists(p)
 	})
 	m.notes = OpenNotifier(filepath.Join(cfg.DataDir, "notifications.json"), func() []string { return st.Settings().NotifyOff })
 	m.enc = make(chan struct{}, 1)
-	m.elog = OpenEventLog(filepath.Join(cfg.DataDir, "events.json"))
+	m.elog = eventlog.Open(filepath.Join(cfg.DataDir, "events.json"))
 	if err := m.sl.installPlugins(); err != nil {
 		log.Printf("cannot install streamlink plugins: %v", err)
-		m.elog.Add(Channel{}, "system", "error", "cannot install streamlink plugins (Patreon will not work)", err.Error())
+		m.elog.Add(store.Channel{}, "system", "error", "cannot install streamlink plugins (Patreon will not work)", err.Error())
 	}
-	m.cnt = NewCounters()
+	m.cnt = metrics.NewCounters()
 	m.gotify = NewGotify(st.Settings)
 	m.loadActive()
 	m.notes.sink = func(n Notification) {
@@ -200,7 +207,7 @@ func (m *Manager) tick(ctx context.Context, sem chan struct{}) {
 			continue
 		}
 		m.wg.Add(1)
-		go func(ch Channel) {
+		go func(ch store.Channel) {
 			defer m.wg.Done()
 			select {
 			case sem <- struct{}{}:
@@ -214,7 +221,7 @@ func (m *Manager) tick(ctx context.Context, sem chan struct{}) {
 	}
 }
 
-func (m *Manager) applyCheck(ch Channel, res CheckResult) {
+func (m *Manager) applyCheck(ch store.Channel, res CheckResult) {
 	switch {
 	case res.Live:
 		m.cnt.Inc("streamlink_studio_checks_total", "result", "live")
@@ -258,10 +265,10 @@ func (m *Manager) applyCheck(ch Channel, res CheckResult) {
 	var after func() // notifications are sent after the lock is released
 	platform := ch.Plugin
 	if platform == "" {
-		platform = detectPlatform(ch.URL)
+		platform = store.DetectPlatform(ch.URL)
 	}
 	evt := func(typ string, extra map[string]string, dedupe string) func() {
-		p := map[string]string{"channel": streamerName(ch), "channel_id": ch.ID}
+		p := map[string]string{"channel": store.StreamerName(ch), "channel_id": ch.ID}
 		for k, v := range extra {
 			p[k] = v
 		}
@@ -286,7 +293,7 @@ func (m *Manager) applyCheck(ch Channel, res CheckResult) {
 		}
 		if start {
 			if err := m.StartRecording(ch.ID); err != nil {
-				log.Printf("[%s] auto-record: %v", streamerName(ch), err)
+				log.Printf("[%s] auto-record: %v", store.StreamerName(ch), err)
 			}
 		}
 		return
@@ -359,7 +366,7 @@ func (m *Manager) ForceCheck(id string) {
 
 // -------------------------------------------------------------- recording
 
-func (m *Manager) effectiveQuality(ch Channel) string {
+func (m *Manager) effectiveQuality(ch store.Channel) string {
 	if ch.Quality != "" {
 		return ch.Quality
 	}
@@ -373,17 +380,17 @@ func (m *Manager) effectiveQuality(ch Channel) string {
 func (m *Manager) StartRecording(id string) error {
 	ch, ok := m.st.Channel(id)
 	if !ok {
-		return httpErr(404, "channel not found")
+		return httpx.NewError(404, "channel not found")
 	}
 	m.mu.Lock()
 	rt := m.rtLocked(id)
 	if rt.rec != nil || rt.starting {
 		m.mu.Unlock()
-		return httpErr(409, "already recording")
+		return httpx.NewError(409, "already recording")
 	}
 	if m.quitting() {
 		m.mu.Unlock()
-		return httpErr(503, "the panel is restarting")
+		return httpx.NewError(503, "the panel is restarting")
 	}
 	rt.starting = true
 	defer func() {
@@ -411,10 +418,10 @@ func (m *Manager) StartRecording(id string) error {
 	}
 	spec := m.effectiveQuality(ch)
 	choice := resolveQuality(spec, streams)
-	log.Printf("[%s] quality %q -> %q (offered: %s)", streamerName(ch), spec, choice.Arg, strings.Join(streams, ", "))
+	log.Printf("[%s] quality %q -> %q (offered: %s)", store.StreamerName(ch), spec, choice.Arg, strings.Join(streams, ", "))
 	m.elog.Add(ch, "record", "info", fmt.Sprintf("quality %q -> %q", spec, choice.Arg), "offered: "+strings.Join(streams, ", "))
 
-	if err := ensureDir(m.cfg.RecDir); err != nil {
+	if err := fsutil.EnsureDir(m.cfg.RecDir); err != nil {
 		return err
 	}
 	quality := choice.Name
@@ -423,7 +430,7 @@ func (m *Manager) StartRecording(id string) error {
 	}
 	plugin := ch.Plugin
 	if plugin == "" {
-		plugin = detectPlatform(ch.URL)
+		plugin = store.DetectPlatform(ch.URL)
 	}
 
 	stream := choice.Name // "best" may be another picture size than before
@@ -439,7 +446,7 @@ func (m *Manager) StartRecording(id string) error {
 		case !sameStream(old.StreamID, streamID):
 			why = "this is another stream"
 		case old.Meta.Quality != quality || !sameStream(old.Stream, stream):
-			why = fmt.Sprintf("the quality is different now (%s, was %s)", orDefault(stream, quality), orDefault(old.Stream, old.Meta.Quality))
+			why = fmt.Sprintf("the quality is different now (%s, was %s)", util.OrDefault(stream, quality), util.OrDefault(old.Stream, old.Meta.Quality))
 		case !m.inTime(old):
 			why = "too much time has passed since the restart"
 		}
@@ -475,12 +482,12 @@ func (m *Manager) StartRecording(id string) error {
 		if tpl == "" {
 			tpl = m.st.Settings().DefaultTemplate
 		}
-		final, err := reserveName(m.cfg.RecDir, expandTemplate(tpl, ch, title, time.Now()), ".ts")
+		final, err := fsutil.ReserveName(m.cfg.RecDir, expandTemplate(tpl, ch, title, time.Now()), ".ts")
 		if err != nil {
 			return err
 		}
 		act = activeRec{ID: ch.ID, URL: ch.URL, Stream: stream, Final: final, Tmp: strings.TrimSuffix(final, filepath.Ext(final)) + ".ts",
-			Meta: RecMeta{ChannelID: ch.ID, Streamer: streamerName(ch), Platform: plugin, Title: title, Quality: quality}}
+			Meta: RecMeta{ChannelID: ch.ID, Streamer: store.StreamerName(ch), Platform: plugin, Title: title, Quality: quality}}
 	}
 	act.Channel = ch
 	if streamID != "" {
@@ -503,7 +510,7 @@ func (m *Manager) StartRecording(id string) error {
 	cmd := exec.CommandContext(ctx, m.sl.Bin(), args...)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGINT) }
 	cmd.WaitDelay = 15 * time.Second
-	tail := &tailBuf{}
+	tail := &util.TailBuf{}
 	cmd.Stdout, cmd.Stderr = tail, tail
 	part := recPart{Time: time.Now()}
 	if old != nil {
@@ -543,7 +550,7 @@ func (m *Manager) StartRecording(id string) error {
 	rt.Status = StatusRecording
 	rt.Error = ""
 	m.mu.Unlock()
-	log.Printf("[%s] recording %s -> %s (%s)", streamerName(ch), verb, tmp, quality)
+	log.Printf("[%s] recording %s -> %s (%s)", store.StreamerName(ch), verb, tmp, quality)
 
 	m.wg.Add(1)
 	go func() {
@@ -558,13 +565,13 @@ func (m *Manager) StartRecording(id string) error {
 	return nil
 }
 
-func (m *Manager) finishRecording(ch Channel, rec *Rec, werr error, output string) {
+func (m *Manager) finishRecording(ch store.Channel, rec *Rec, werr error, output string) {
 	tmpPath := filepath.Join(m.cfg.RecDir, rec.TmpName)
 	size := int64(0)
 	if fi, err := os.Stat(tmpPath); err == nil {
 		size = fi.Size()
 	}
-	log.Printf("[%s] recording finished (%d bytes, err=%v)", streamerName(ch), size, werr)
+	log.Printf("[%s] recording finished (%d bytes, err=%v)", store.StreamerName(ch), size, werr)
 	if rec.chat != nil {
 		rec.chat.stop(size > 0)
 	}
@@ -574,16 +581,16 @@ func (m *Manager) finishRecording(ch Channel, rec *Rec, werr error, output strin
 	switch {
 	case rec.stopped:
 		m.cnt.Inc("streamlink_studio_recordings_finished_total", "result", "stopped")
-		m.elog.Add(ch, "record", "info", fmt.Sprintf("recording stopped (%s)", fmtBytes(size)), output)
+		m.elog.Add(ch, "record", "info", fmt.Sprintf("recording stopped (%s)", util.FormatBytes(size)), output)
 	case size == 0 && werr != nil:
 		m.cnt.Inc("streamlink_studio_recordings_finished_total", "result", "failed")
 		m.elog.Add(ch, "record", "error", "recording failed: "+werr.Error(), output)
 	case werr != nil:
 		m.cnt.Inc("streamlink_studio_recordings_finished_total", "result", "interrupted")
-		m.elog.Add(ch, "record", "warn", fmt.Sprintf("streamlink exited with an error, %s kept: %v", fmtBytes(size), werr), output)
+		m.elog.Add(ch, "record", "warn", fmt.Sprintf("streamlink exited with an error, %s kept: %v", util.FormatBytes(size), werr), output)
 	default:
 		m.cnt.Inc("streamlink_studio_recordings_finished_total", "result", "ok")
-		m.elog.Add(ch, "record", "info", fmt.Sprintf("recording finished (%s)", fmtBytes(size)), output)
+		m.elog.Add(ch, "record", "info", fmt.Sprintf("recording finished (%s)", util.FormatBytes(size)), output)
 	}
 	failMsg := ""
 
@@ -596,11 +603,11 @@ func (m *Manager) finishRecording(ch Channel, rec *Rec, werr error, output strin
 		rt.Status = StatusOffline
 		rt.suppress = true
 	case size == 0 && werr != nil:
-		msg := lastLine(output)
+		msg := util.LastLine(output)
 		if msg == "" {
 			msg = werr.Error()
 		}
-		msg = redactSecrets(msg)
+		msg = eventlog.Redact(msg)
 		rt.Error = msg
 		rt.Status = StatusError
 		if looksLikeAuthError(msg) {
@@ -616,9 +623,9 @@ func (m *Manager) finishRecording(ch Channel, rec *Rec, werr error, output strin
 	if failMsg != "" {
 		platform := ch.Plugin
 		if platform == "" {
-			platform = detectPlatform(ch.URL)
+			platform = store.DetectPlatform(ch.URL)
 		}
-		m.notes.Notify("rec_failed", platform, map[string]string{"channel": streamerName(ch), "channel_id": ch.ID, "error": failMsg}, ch.ID+"|"+failMsg)
+		m.notes.Notify("rec_failed", platform, map[string]string{"channel": store.StreamerName(ch), "channel_id": ch.ID, "error": failMsg}, ch.ID+"|"+failMsg)
 	}
 	if size == 0 {
 		_ = os.Remove(tmpPath)
@@ -630,10 +637,10 @@ func (m *Manager) finishRecording(ch Channel, rec *Rec, werr error, output strin
 }
 
 // chatWanted decides whether a recording of this channel captures chat.
-func (m *Manager) chatWanted(ch Channel) (login string, formats []string) {
+func (m *Manager) chatWanted(ch store.Channel) (login string, formats []string) {
 	plugin := ch.Plugin
 	if plugin == "" {
-		plugin = detectPlatform(ch.URL)
+		plugin = store.DetectPlatform(ch.URL)
 	}
 	if plugin != "twitch" {
 		return "", nil
@@ -659,12 +666,12 @@ func (m *Manager) chatWanted(ch Channel) (login string, formats []string) {
 }
 
 // startChat captures the chat next to the recording (nil = not wanted).
-func (m *Manager) startChat(ch Channel, rec *Rec) *chatRecorder {
+func (m *Manager) startChat(ch store.Channel, rec *Rec) *chatRecorder {
 	login, formats := m.chatWanted(ch)
 	if login == "" {
 		return nil
 	}
-	return startChatRecorder(ChatOptions{Login: login, Streamer: streamerName(ch), Start: rec.Started, Formats: formats,
+	return startChatRecorder(ChatOptions{Login: login, Streamer: store.StreamerName(ch), Start: rec.Started, Formats: formats,
 		Dir: m.cfg.RecDir, Stem: chatStem(rec.Final), Append: rec.resumed,
 		OnMessage: func() { m.cnt.Inc("streamlink_studio_chat_messages_total") },
 		Log:       func(level, msg, detail string) { m.elog.Add(ch, "chat", level, msg, detail) }})
@@ -683,7 +690,7 @@ func (m *Manager) StopRecording(id string) error {
 	}
 	if rt == nil || rt.rec == nil {
 		m.mu.Unlock()
-		return httpErr(409, "not recording")
+		return httpx.NewError(409, "not recording")
 	}
 	rec := rt.rec
 	rec.stopped = true
@@ -737,6 +744,6 @@ func (m *Manager) DeleteChannel(id string) error {
 	m.mu.Lock()
 	delete(m.rt, id)
 	m.mu.Unlock()
-	_ = os.Remove(cookiePath(m.cfg.DataDir, id))
+	_ = os.Remove(store.CookiePath(m.cfg.DataDir, id))
 	return m.st.DeleteChannel(id)
 }

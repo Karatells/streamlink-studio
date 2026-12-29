@@ -1,13 +1,13 @@
-package main
+package eventlog
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"regexp"
-	"strconv"
 	"sync"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/store"
 )
 
 // EventLog is the troubleshooting journal: what streamlink / ffmpeg reported for
@@ -15,9 +15,9 @@ import (
 // of streamlink's own output, failures). Unlike notifications it is verbose,
 // never muted, and identical consecutive messages of a channel are collapsed.
 
-const maxLogEntries = 1000
+const MaxLogEntries = 1000
 
-type LogEntry struct {
+type Entry struct {
 	ID        int64     `json:"id"`
 	Time      time.Time `json:"time"`
 	Last      time.Time `json:"last"`  // time of the latest repeat
@@ -32,11 +32,11 @@ type LogEntry struct {
 }
 
 type logFile struct {
-	Next  int64      `json:"next"`
-	Items []LogEntry `json:"items"` // oldest first
+	Next  int64   `json:"next"`
+	Items []Entry `json:"items"` // oldest first
 }
 
-type EventLog struct {
+type Log struct {
 	mu    sync.Mutex
 	path  string
 	d     logFile
@@ -44,8 +44,8 @@ type EventLog struct {
 	stop  chan struct{}
 }
 
-func OpenEventLog(path string) *EventLog {
-	l := &EventLog{path: path, stop: make(chan struct{})}
+func Open(path string) *Log {
+	l := &Log{path: path, stop: make(chan struct{})}
 	if b, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(b, &l.d)
 	}
@@ -72,7 +72,7 @@ func OpenEventLog(path string) *EventLog {
 	return l
 }
 
-func (l *EventLog) Flush() {
+func (l *Log) Flush() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !l.dirty {
@@ -88,23 +88,24 @@ func (l *EventLog) Flush() {
 	}
 }
 
-func (l *EventLog) Close() { close(l.stop); l.Flush() }
+func (l *Log) Close() { close(l.stop); l.Flush() }
 
 var secretRe = regexp.MustCompile(`(?i)\b(session[-_]id|token|access_token|oauth_token|sig|signature|key|apikey|auth|authorization|password|passwd|pass|secret|cookie)=([^&\s"']+)`)
+
 var bearerRe = regexp.MustCompile(`(?i)\b(oauth|bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`)
 
-// redactSecrets hides credentials that tools sometimes echo (query strings, headers).
-func redactSecrets(s string) string {
+// Redact hides credentials that tools sometimes echo (query strings, headers).
+func Redact(s string) string {
 	s = secretRe.ReplaceAllString(s, "$1=***")
 	return bearerRe.ReplaceAllString(s, "$1 ***")
 }
 
 // Add records an entry; the channel may be the zero value for system events.
-func (l *EventLog) Add(ch Channel, kind, level, msg, detail string) {
+func (l *Log) Add(ch store.Channel, kind, level, msg, detail string) {
 	if l == nil {
 		return
 	}
-	msg, detail = redactSecrets(msg), redactSecrets(detail)
+	msg, detail = Redact(msg), Redact(detail)
 	if len(detail) > 3000 {
 		detail = detail[len(detail)-3000:]
 	}
@@ -129,27 +130,27 @@ func (l *EventLog) Add(ch Channel, kind, level, msg, detail string) {
 	}
 	plat := ch.Plugin
 	if plat == "" && ch.URL != "" {
-		plat = detectPlatform(ch.URL)
+		plat = store.DetectPlatform(ch.URL)
 	}
 	name := ""
 	if ch.ID != "" {
-		name = streamerName(ch)
+		name = store.StreamerName(ch)
 	}
-	l.d.Items = append(l.d.Items, LogEntry{ID: l.d.Next, Time: now, Last: now, Count: 1, ChannelID: ch.ID, Channel: name,
+	l.d.Items = append(l.d.Items, Entry{ID: l.d.Next, Time: now, Last: now, Count: 1, ChannelID: ch.ID, Channel: name,
 		Platform: plat, Kind: kind, Level: level, Msg: msg, Detail: detail})
 	l.d.Next++
-	if len(l.d.Items) > maxLogEntries {
-		l.d.Items = l.d.Items[len(l.d.Items)-maxLogEntries:]
+	if len(l.d.Items) > MaxLogEntries {
+		l.d.Items = l.d.Items[len(l.d.Items)-MaxLogEntries:]
 	}
 	l.dirty = true
 }
 
 // List returns entries newest first, filtered by channel / minimum level.
-func (l *EventLog) List(channelID, minLevel string, limit int) []LogEntry {
+func (l *Log) List(channelID, minLevel string, limit int) []Entry {
 	rank := map[string]int{"info": 0, "warn": 1, "error": 2}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := []LogEntry{}
+	out := []Entry{}
 	for i := len(l.d.Items) - 1; i >= 0 && len(out) < limit; i-- {
 		it := l.d.Items[i]
 		if channelID != "" && it.ChannelID != channelID {
@@ -163,31 +164,10 @@ func (l *EventLog) List(channelID, minLevel string, limit int) []LogEntry {
 	return out
 }
 
-func (l *EventLog) Clear() {
+func (l *Log) Clear() {
 	l.mu.Lock()
 	l.d.Items = nil
 	l.dirty = true
 	l.mu.Unlock()
 	l.Flush()
-}
-
-func (a *API) listEvents(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > maxLogEntries {
-		limit = 300
-	}
-	level := r.URL.Query().Get("level")
-	if level != "warn" && level != "error" {
-		level = "info"
-	}
-	chans := []map[string]string{}
-	for _, c := range a.m.st.Channels() {
-		chans = append(chans, map[string]string{"id": c.ID, "name": streamerName(c)})
-	}
-	writeJSON(w, 200, map[string]any{"items": a.m.elog.List(r.URL.Query().Get("channel"), level, limit), "channels": chans})
-}
-
-func (a *API) clearEvents(w http.ResponseWriter, r *http.Request) {
-	a.m.elog.Clear()
-	w.WriteHeader(http.StatusNoContent)
 }

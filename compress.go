@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/httpx"
 )
 
 // Compression re-encodes recordings with x264/x265 to save disk space.
@@ -33,15 +36,15 @@ func (o *CompressOpts) normalize() error {
 		o.Level = "balanced"
 	}
 	if _, ok := compressCRF[o.Codec]; !ok {
-		return errBad("codec must be h264 or h265")
+		return httpx.BadRequest("codec must be h264 or h265")
 	}
 	if _, ok := compressCRF[o.Codec][o.Level]; !ok {
-		return errBad("level must be light, balanced or strong")
+		return httpx.BadRequest("level must be light, balanced or strong")
 	}
 	switch o.MaxHeight {
 	case 0, 480, 540, 720, 1080:
 	default:
-		return errBad("max height must be 0, 480, 540, 720 or 1080")
+		return httpx.BadRequest("max height must be 0, 480, 540, 720 or 1080")
 	}
 	return nil
 }
@@ -82,7 +85,7 @@ func (m *Manager) Compress(refs []string, o CompressOpts) ([]Job, error) {
 			return nil, err
 		}
 		if m.jobBusy(n) {
-			return nil, httpErr(409, "file is already being processed: "+n)
+			return nil, httpx.NewError(409, "file is already being processed: "+n)
 		}
 	}
 	var out []Job
@@ -107,7 +110,7 @@ func (m *Manager) startCompress(ref string, o CompressOpts) (*Job, error) {
 	}
 	_, name := splitRef(ref)
 	base := strings.TrimSuffix(name, filepath.Ext(name))
-	outName, err := reserveName(dirAbs, base+"_compressed.mp4", ".mp4")
+	outName, err := fsutil.ReserveName(dirAbs, base+"_compressed.mp4", ".mp4")
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +209,7 @@ func (m *Manager) autoCompressOnce() {
 	queued := 0
 	for _, e := range entries {
 		n := e.Name()
-		if e.IsDir() || !safeRecordingName(n) {
+		if e.IsDir() || !fsutil.SafeName(n) {
 			continue
 		}
 		fi, err := e.Info()
