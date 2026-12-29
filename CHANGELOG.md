@@ -10,6 +10,7 @@ A new panel: every screen was redesigned for phones, tablets and computers.
 - **Channels**: what is recording now, what needs attention and why, with the button that fixes it
 - **Activity**: processing and events on one page, with progress and time left
 - **Settings**: 9 sections instead of 11 tabs, one bar for unsaved changes, one table for all notifications
+- New icons everywhere: [Phosphor Icons](https://phosphoricons.com)
 - A separate Patreon `session_id` can be set for a channel
 - Any video can be renamed
 - Links to the old pages lead to the new ones. Existing files, folders and settings stay as they are

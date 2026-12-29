@@ -1,13 +1,13 @@
 /* Starts the panel: header, navigation, periodic refresh, routes. The screens are in ui/. */
 import { registerSW, installState, promptInstall, onInstallChange } from './pwa.js';
-import { $, t, te, api, toast, ic, btn, link, applyTheme, setLang, state, setState, setSettings, setRefresh, mayLeave, clearDirty, closeDialogs } from './ui/core.js';
+import { $, t, te, api, toast, duo, btn, link, applyTheme, setLang, state, setState, setSettings, setRefresh, mayLeave, clearDirty, closeDialogs } from './ui/core.js';
 import { channelsView, channelView } from './ui/channels.js';
 import { libraryView } from './ui/library.js';
 import { videoView } from './ui/video.js';
 import { activityView, notifText, notifLink, running } from './ui/activity.js';
 import { settingsView } from './ui/settings.js';
 
-const TABS = [['channels', 'tv'], ['library', 'play'], ['activity', 'act'], ['settings', 'gear']];
+const TABS = [['channels', 'tv'], ['library', 'film'], ['activity', 'act'], ['settings', 'gear']];
 const VIEWS = { channels: channelsView, channel: channelView, library: libraryView, video: videoView, activity: activityView, settings: settingsView };
 const PARENT = { channel: 'channels', video: 'library' };
 const opt = { auth: false };
@@ -16,7 +16,7 @@ let current = null, view = '';
 /* ------------------------------------------------------------- header */
 function renderNav() {
   const tab = PARENT[view] || view;
-  $('#nav').innerHTML = TABS.map(([k, icon]) => `<a href="#/${k}" ${k === tab ? 'aria-current="page"' : ''}>${ic(icon, 21, 'nav-i')}<span>${te('nav_' + k)}</span></a>`).join('');
+  $('#nav').innerHTML = TABS.map(([k, icon]) => `<a href="#/${k}" ${k === tab ? 'aria-current="page"' : ''}>${duo(icon, 22, 'nav-i')}<span>${te('nav_' + k)}</span></a>`).join('');
   $('#nav').setAttribute('aria-label', t('nav_label'));
   renderShell();
 }
@@ -38,12 +38,12 @@ function renderBanners() {
   u.hidden = !upd?.available || view === 'settings' || seen('updDismissed') === upd.version;
   if (!u.hidden && u.dataset.v !== upd.version + document.documentElement.lang) {
     u.dataset.v = upd.version + document.documentElement.lang;
-    u.innerHTML = `<span>${te('upd_banner', { version: upd.version })}</span>${link(t('upd_banner_view'), '', '#/settings/updates')}${btn(t('pwa_dismiss'), '', '', 'ghost')}`;
+    u.innerHTML = `<span>${te('upd_banner', { version: upd.version })}</span>${link(t('upd_banner_view'), 'upd', '#/settings/updates')}${btn(t('pwa_dismiss'), '', '', 'ghost')}`;
     $('button', u).onclick = () => { localStorage.setItem('updDismissed', upd.version); u.hidden = true; };
   }
   b.hidden = !st.canInstall || st.standalone || seen('installDismissed') === '1' || !u.hidden;
   if (!b.hidden) {
-    b.innerHTML = `<span>${te('pwa_banner')}</span>${btn(t('pwa_install'), '', 'data-y')}${btn(t('pwa_dismiss'), '', 'data-n', 'ghost')}`;
+    b.innerHTML = `<span>${te('pwa_banner')}</span>${btn(t('pwa_install'), 'down', 'data-y')}${btn(t('pwa_dismiss'), '', 'data-n', 'ghost')}`;
     $('[data-y]', b).onclick = async () => { await promptInstall(); renderBanners(); };
     $('[data-n]', b).onclick = () => { localStorage.setItem('installDismissed', '1'); b.hidden = true; };
   }

@@ -1,6 +1,6 @@
 /* Library: every video in one place. The address holds the place that is open:
    #/library?p=tmp | keep | trash | f:<folder> */
-import { $, $$, esc, enc, encPath, t, te, api, toast, guard, ic, btn, link, iconBtn, thumb, hydrateThumbs, fmtSize, fmtWhen, fmtHM, dayLabel, daysLeft, ymd, platformName, state, askName, refresh } from './core.js';
+import { $, $$, esc, enc, encPath, t, te, api, toast, guard, ic, duo, solid, emptyBox, btn, link, iconBtn, thumb, hydrateThumbs, fmtSize, fmtWhen, fmtHM, dayLabel, daysLeft, ymd, platformName, state, askName, refresh } from './core.js';
 import { titleOf, isKept, rel, report, pickFolder, moveTo, release, toggleKeep, askDelete, mergeDialog, compressDialog, convert, renameDialog, upload, deleteForever } from './dialogs.js';
 
 const PAGE = 60;
@@ -23,7 +23,7 @@ export function libraryView(_, params) {
   const at = params.get('p') || 'all';
   const folder = at.startsWith('f:') ? at.slice(2) : null;
   let lib = { items: [], folders: [], trash: { count: 0, size: 0 } }, trash = [];
-  let open = params.get('open'), picking = false, limit = PAGE, sig = '', loaded = false, drag = null;
+  let open = params.get('open'), picking = false, limit = PAGE, sig = '', loaded = false, drag = null, held = false; // held: a press in progress would be lost if the list were drawn again
   const pick = new Set();
   const root = $('#view');
   root.innerHTML = `<h1 class="ph-only">${te('nav_library')}</h1><div class="lib">
@@ -52,10 +52,10 @@ export function libraryView(_, params) {
 
   /* ---- left side */
   const paintRail = () => {
-    const navi = (p, label, n, icon = '', depth = 0) => `<a class="navi" href="${place(p)}" ${p === at ? 'aria-current="page"' : ''} data-drop="${esc(p)}" style="--d:${depth}">${icon ? ic(icon) : ''}<span>${esc(label)}</span><small>${n}</small></a>`;
-    $('.rail', root).innerHTML = `<nav aria-label="${te('lib_places')}">${navi('all', t('lib_all'), lib.items.length)}${navi('tmp', t('lib_tmp'), count('tmp'))}${navi('keep', t('lib_keep'), count('keep'))}${navi('trash', t('lib_trash'), lib.trash.count)}
+    const navi = (p, label, n, icon = '', depth = 0) => `<a class="navi" href="${place(p)}" ${p === at ? 'aria-current="page"' : ''} data-drop="${esc(p)}" style="--d:${depth}">${icon ? duo(icon, 21) : ''}<span>${esc(label)}</span><small>${n}</small></a>`;
+    $('.rail', root).innerHTML = `<nav aria-label="${te('lib_places')}">${navi('all', t('lib_all'), lib.items.length, 'film')}${navi('tmp', t('lib_tmp'), count('tmp'), 'clock')}${navi('keep', t('lib_keep'), count('keep'), 'pin')}${navi('trash', t('lib_trash'), lib.trash.count, 'bin')}
       <h2>${te('lib_folders')}</h2>${lib.folders.map((d) => navi('f:' + d.path, d.name, count('f:' + d.path), 'folder', d.depth)).join('')}
-      <button type="button" class="navi act" data-do="mkdir">${ic('plus')}<span>${te('f_new_folder')}</span></button><button type="button" class="navi act" data-do="upload">${ic('up')}<span>${te('f_upload')}</span></button></nav>`;
+      <button type="button" class="navi act" data-do="mkdir">${ic('folderPlus')}<span>${te('f_new_folder')}</span></button><button type="button" class="navi act" data-do="upload">${ic('up')}<span>${te('f_upload')}</span></button></nav>`;
     const cur = $('[aria-current]', $('.rail', root));
     if (cur && !loaded) cur.scrollIntoView({ inline: 'center', block: 'nearest' });
   };
@@ -96,11 +96,11 @@ export function libraryView(_, params) {
     const can = !picking && !tr && i.media && !i.recording;
     const sel = pick.has(i.ref), name = titleOf(i);
     return `<article class="vid${sel ? ' pk' : ''}${open === i.ref && !picking ? ' on' : ''}" data-ref="${esc(i.ref)}" ${tr || i.recording ? '' : 'draggable="true"'}>
-      <div class="vid-m scrub"><button type="button" class="vid-th" data-go tabindex="-1" aria-hidden="true">${i.media && !i.recording ? thumb(i.ref) : `<span class="thumb">${ic(i.recording ? 'tv' : i.dir ? 'folder' : 'file', 30)}</span>`}</button>
+      <div class="vid-m scrub"><button type="button" class="vid-th" data-go tabindex="-1" aria-hidden="true">${i.media && !i.recording ? thumb(i.ref) : `<span class="thumb">${duo(i.recording ? 'rec' : i.dir ? 'folder' : 'file', 38)}</span>`}</button>
         ${picking && !i.recording ? `<span class="tick">${sel ? ic('check', 18) : ''}</span>` : ''}${i.recording ? `<span class="livetag">${te('live_tag')}</span>` : ''}
-        ${can ? `<a class="playbtn" href="${videoUrl(i.ref)}" aria-label="${te('watch_x', { name })}">${ic('play', 24)}</a>` : ''}</div>
+        ${can ? `<a class="playbtn" href="${videoUrl(i.ref)}" aria-label="${te('watch_x', { name })}">${solid('play', 22)}</a>` : ''}</div>
       <div class="vid-b"><button type="button" class="vid-t" data-go ${picking ? `aria-pressed="${sel}"` : `aria-expanded="${open === i.ref}"`} title="${esc(i.name)}"><span class="vt">${esc(name)}</span><span class="vs">${esc([i.streamer, i.media && !tr ? fmtHM(i.started) : '', fmtSize(i.size)].filter(Boolean).join(' · '))}</span><span class="vx ${cls}">${esc(st)}</span></button>
-        ${i.media && !tr && !picking && !i.recording ? `<button type="button" class="ibtn keep" data-keep aria-pressed="${i.kept}" aria-label="${te(i.kept ? 'unkeep' : 'keep')}" title="${te(i.kept ? 'unkeep' : 'keep')}">${ic('pin', 20)}</button>` : ''}</div></article>`;
+        ${i.media && !tr && !picking && !i.recording ? `<button type="button" class="ibtn keep" data-keep aria-pressed="${i.kept}" aria-label="${te(i.kept ? 'unkeep' : 'keep')}" title="${te(i.kept ? 'unkeep' : 'keep')}">${(i.kept ? solid : ic)('pin', 21)}</button>` : ''}</div></article>`;
   };
   const paintList = () => {
     const all = rows();
@@ -116,8 +116,8 @@ export function libraryView(_, params) {
     const filtered = f.q || f.who || f.from || f.to;
     const empty = filtered ? t('lib_none') : at === 'trash' ? t('trash_none') : folder !== null ? t('f_empty') : at === 'keep' ? t('lib_keep_none') : t('lib_empty');
     const focus = document.activeElement?.closest?.('.vid')?.dataset.ref, what = document.activeElement?.className;
-    $('#list').innerHTML = html || `<div class="empty"><p>${esc(empty)}</p>${filtered ? btn(t('lib_reset'), '', 'data-do="reset"') : ''}</div>`;
-    if (vis.length) $('#list').insertAdjacentHTML('beforeend', `<p class="total">${te('rec_total', { count: all.length, size: fmtSize(all.reduce((a, i) => a + i.size, 0)) })}</p>${all.length > vis.length ? btn(t('lib_more'), '', 'data-do="more"', 'wide') : ''}`);
+    $('#list').innerHTML = html || emptyBox(filtered ? 'search' : at === 'trash' ? 'bin' : folder !== null ? 'folder' : at === 'keep' ? 'pin' : 'film', empty, filtered ? btn(t('lib_reset'), 'x', 'data-do="reset"') : '');
+    if (vis.length) $('#list').insertAdjacentHTML('beforeend', `<p class="total">${te('rec_total', { count: all.length, size: fmtSize(all.reduce((a, i) => a + i.size, 0)) })}</p>${all.length > vis.length ? btn(t('lib_more'), 'plus', 'data-do="more"', 'wide') : ''}`);
     hydrateThumbs($('#list'));
     if (focus) $$('.vid').find((v) => v.dataset.ref === focus)?.querySelector('.' + (what || 'vid-t').split(' ').pop())?.focus({ preventScroll: true });
   };
@@ -145,11 +145,11 @@ export function libraryView(_, params) {
     const chat = (i.chat || []).length > 0;
     const top = el.scrollTop, act = el.contains(document.activeElement) ? document.activeElement.dataset.d : null;
     el.innerHTML = `<div class="d-x">${iconBtn(t('close'), 'x', 'data-d="close"')}</div>
-      <div class="d-m scrub">${i.media && !i.recording ? thumb(i.ref) : `<span class="thumb">${ic(i.recording ? 'tv' : i.dir ? 'folder' : 'file', 40)}</span>`}${i.media && !i.recording && !tr ? `<a class="playbtn big" href="${videoUrl(i.ref)}" aria-label="${te('rec_play')}">${ic('play', 28)}</a>` : ''}</div>
+      <div class="d-m scrub">${i.media && !i.recording ? thumb(i.ref) : `<span class="thumb">${duo(i.recording ? 'rec' : i.dir ? 'folder' : 'file', 52)}</span>`}${i.media && !i.recording && !tr ? `<a class="playbtn big" href="${videoUrl(i.ref)}" aria-label="${te('rec_play')}">${solid('play', 28)}</a>` : ''}</div>
       <div><h2>${esc(name)}</h2><p class="muted">${esc([i.streamer, platformName(i.platform), fmtWhen(i.started), fmtSize(i.size)].filter(Boolean).join(' · '))}</p>${name === i.name ? '' : `<p class="fname">${esc(i.name)}</p>`}</div>
       ${tr ? `<p class="vx">${esc(st)}</p><div class="stack">${btn(t('trash_back'), 'undo', 'data-d="back"', 'primary')}${btn(t('del_forever'), 'bin', 'data-d="purge"', 'danger')}</div>`
     : i.recording ? `<p class="vx live">${esc(st)}</p>${ch ? btn(t('rec_stop'), 'stop', `data-d="stop" data-id="${ch.id}"`, 'danger') : ''}${chat ? link(t('v_chat'), 'chat', videoUrl(i.ref, 'chat')) : ''}`
-      : `${i.media ? `<div class="keepbox"><span class="vx ${cls}">${esc(st)}</span>${btn(t(i.kept ? 'unkeep' : 'keep'), '', 'data-d="keep"', i.kept ? '' : 'primary')}</div>
+      : `${i.media ? `<div class="keepbox"><span class="vx ${cls}">${esc(st)}</span>${btn(t(i.kept ? 'unkeep' : 'keep'), 'pin', 'data-d="keep"', i.kept ? '' : 'primary')}</div>
         <div class="acts">${link(t('rec_trim'), 'cut', videoUrl(i.ref, 'cut'))}${(i.chat || []).includes('jsonl') ? link(t('v_moments'), 'star', videoUrl(i.ref, 'mom')) : ''}${chat ? link(t('v_chat'), 'chat', videoUrl(i.ref, 'chat')) : ''}${btn(t('rec_compress'), 'zip', 'data-d="zip"')}${i.ext === 'mp4' ? '' : btn(t('to_mp4'), 'mp4', 'data-d="mp4"')}</div><hr>` : `<p class="vx ${cls}">${esc(st)}</p>`}
         <div class="acts">${link(t('download'), 'down', fileUrl(i.ref, 'download'), 'download')}${btn(t('to_folder'), 'folder', 'data-d="mv"')}${btn(t('f_rename'), 'edit', 'data-d="ren"')}${i.kept ? btn(t('f_copy'), 'copy', 'data-d="cp"') : ''}${btn(t('delete'), 'bin', 'data-d="del"', 'danger')}</div>`}`;
     hydrateThumbs(el);
@@ -167,7 +167,7 @@ export function libraryView(_, params) {
     if (folder !== null && !l.folders.some((d) => d.path === folder)) { location.replace(place('all')); return; }
     for (const r of [...pick]) if (!find(r)) pick.delete(r);
     const s = JSON.stringify([l.items, l.folders, l.trash, trash, state.active.map((c) => c.id)]);
-    if (s !== sig && !drag) { sig = s; loaded = true; paint(); }
+    if (s !== sig && !drag && !held) { sig = s; loaded = true; paint(); }
   };
   const reload = async () => { sig = ''; await load(); refresh(); };
   const endPick = () => { picking = false; pick.clear(); };
@@ -182,6 +182,9 @@ export function libraryView(_, params) {
   $('#shade').onclick = () => setOpen(null);
   const onKey = (e) => { if (e.key === 'Escape' && !$('dialog[open]')) { if (open) setOpen(null); else if (picking) $('#pbtn').click(); } };
   document.addEventListener('keydown', onKey);
+  const press = (e) => { held = e.type === 'pointerdown'; };
+  const PRESS = ['pointerdown', 'pointerup', 'pointercancel', 'dragend'];
+  PRESS.forEach((n) => document.addEventListener(n, press, true));
 
   $('#list').addEventListener('click', guard(async (e) => {
     const v = e.target.closest('.vid');
@@ -302,5 +305,5 @@ export function libraryView(_, params) {
 
   paintFilters();
   load().catch((e) => { $('#list').innerHTML = `<p class="empty">${esc(e.message)}</p>`; });
-  return { update: load, destroy() { document.removeEventListener('keydown', onKey); document.documentElement.classList.remove('sheet'); } };
+  return { update: load, destroy() { document.removeEventListener('keydown', onKey); PRESS.forEach((n) => document.removeEventListener(n, press, true)); document.documentElement.classList.remove('sheet'); } };
 }

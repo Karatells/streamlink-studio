@@ -1,6 +1,6 @@
 /* One page for watching: player, chat activity, chat, moments and cutting.
    #/video?ref=<name | saved/path>&tab=chat|mom|cut */
-import { $, $$, esc, enc, encPath, t, te, api, toast, guard, ic, btn, link, select, field, pair, fmtSize, fmtWhen, fmtClock, fmtTime, parseTime, platformName, refresh } from './core.js';
+import { $, $$, esc, enc, encPath, t, te, api, toast, guard, ic, duo, solid, emptyBox, btn, link, select, field, pair, fmtSize, fmtWhen, fmtClock, fmtTime, parseTime, platformName, refresh } from './core.js';
 import { titleOf, isKept, rel, pickFolder, moveTo, toggleKeep, askDelete, compressDialog, convert, showJobs, report } from './dialogs.js';
 import { stateOf, fileUrl } from './library.js';
 
@@ -35,13 +35,13 @@ export function videoView(_, params) {
     if (!tab) tab = (item.chat || []).length ? 'chat' : 'cut';
     const native = NATIVE.includes(item.ext) && !item.recording;
     $('#v-body').innerHTML = `<div class="vcols"><div class="vmain">
-        ${item.recording ? `<div class="noplay">${ic('tv', 40)}<p>${te('v_recording')}</p></div>` : `<video id="v-player" controls playsinline preload="metadata" src="${esc(fileUrl(ref, 'stream'))}"></video>`}
+        ${item.recording ? `<div class="noplay">${duo('rec', 52)}<p>${te('v_recording')}</p></div>` : `<video id="v-player" controls playsinline preload="metadata" src="${esc(fileUrl(ref, 'stream'))}"></video>`}
         <div class="note" id="v-note" ${native || item.recording ? 'hidden' : ''}><p>${te('rec_not_native')}</p>${item.ext === 'mp4' ? '' : btn(t('to_mp4'), 'mp4', 'data-v="mp4"')}</div>
         <div id="v-line" hidden><div class="tl"><div class="tl-bars"></div><div class="tl-sel" hidden></div><div class="tl-head"></div>
           <input type="range" id="t-in" min="0" max="1" step="0.1" aria-label="${te('trim_in')}" hidden><input type="range" id="t-out" min="0" max="1" step="0.1" aria-label="${te('trim_out')}" hidden></div>
           <div class="tl-cap"><span id="t-now">0:00:00</span><span id="t-cap"></span><span id="t-dur"></span></div></div>
         <div class="vinfo" id="v-info"></div></div>
-      <section class="card vside" aria-label="${te('v_tools')}"><div class="seg" role="tablist">${[['chat', 'v_chat'], ['mom', 'v_moments'], ['cut', 'rec_trim']].map(([k, l]) => `<button type="button" role="tab" id="tab-${k}" aria-controls="v-tab" data-tab="${k}">${te(l)}</button>`).join('')}</div><div id="v-tab" role="tabpanel"></div></section></div>`;
+      <section class="card vside" aria-label="${te('v_tools')}"><div class="seg" role="tablist">${[['chat', 'v_chat', 'chat'], ['mom', 'v_moments', 'star'], ['cut', 'rec_trim', 'cut']].map(([k, l, i]) => `<button type="button" role="tab" id="tab-${k}" aria-controls="v-tab" data-tab="${k}">${duo(i, 20)}<span>${te(l)}</span></button>`).join('')}</div><div id="v-tab" role="tabpanel"></div></section></div>`;
     info(); wirePlayer(); drawTab();
     if (has('jsonl')) api('GET', `/activity?ref=${enc(ref)}&bins=${BINS}`).then((r) => { if (gone) return; act = r; if (!dur) setDur(r.duration); drawLine(); }).catch(() => {});
   };
@@ -119,7 +119,7 @@ export function videoView(_, params) {
   };
   const tabChat = (el) => {
     const fmts = item.chat || [];
-    if (!fmts.length) { el.innerHTML = `<p class="empty">${te(item.platform === 'twitch' ? 'v_no_chat' : 'v_no_chat_platform')}</p>`; return; }
+    if (!fmts.length) { el.innerHTML = emptyBox('chat', t(item.platform === 'twitch' ? 'v_no_chat' : 'v_no_chat_platform')); return; }
     const fmt = ['txt', 'jsonl'].find((x) => fmts.includes(x));
     el.innerHTML = `${fmt ? `<label class="search">${ic('search')}<input type="search" id="c-q" value="${esc(chatQ)}" placeholder="${te('chat_search')}" aria-label="${te('chat_search')}"></label><p class="muted" id="c-n"></p><div class="chat" id="c-list"><p class="empty">${te('loading')}</p></div>` : `<p class="muted">${te('v_srt_only')}</p>`}
       <div class="row">${fmts.map((x) => link('.' + x, 'down', chatUrl(x, true), `download aria-label="${te('v_dl_chat', { fmt: x })}"`)).join('')}</div>`;
@@ -160,7 +160,7 @@ export function videoView(_, params) {
 
   /* ---- moments */
   const tabMom = (el) => {
-    if (!has('jsonl')) { el.innerHTML = `<div class="empty"><p>${te('v_no_moments')}</p>${link(t('v_no_moments_go'), 'gear', '#/settings/recording')}</div>`; return; }
+    if (!has('jsonl')) { el.innerHTML = emptyBox('star', t('v_no_moments'), link(t('v_no_moments_go'), 'gear', '#/settings/recording')); return; }
     el.innerHTML = `<p class="muted">${te('mom_hint')}</p>${select(t('mom_sens'), 'm-s', ['normal', 'low', 'high'].map((k) => [k, t('mom_sens_' + k)]), opts.sens, '', 'data-free')}<div id="m-list"><p class="empty">${te('loading')}</p></div>
       ${modeSelect()}${destSelect()}${btn('', 'cut', 'id="m-go" disabled', 'primary wide')}`;
     wireDest(); wireMode();
@@ -169,7 +169,7 @@ export function videoView(_, params) {
     const paintList = () => {
       if (!$('#m-list')) return;
       $('#m-list').innerHTML = moments.length ? moments.map((m, k) => `<div class="mom"><label><input type="checkbox" role="switch" data-m="${k}" ${off.has(k) ? '' : 'checked'} aria-label="${te('v_take', { time: fmtClock(m.start) })}"></label>
-        <div><strong>${fmtClock(m.start)} – ${fmtClock(m.end)}</strong><small>${te('mom_msgs', { count: m.count })}${m.top?.length ? ' · ' + esc(m.top.join(', ')) : ''}</small></div><button type="button" class="ibtn fill" data-p="${k}" aria-label="${te('watch_x', { name: fmtClock(m.start) })}">${ic('play', 20)}</button></div>`).join('') : `<p class="empty">${te('mom_none')}</p>`;
+        <div><strong>${fmtClock(m.start)} – ${fmtClock(m.end)}</strong><small>${te('mom_msgs', { count: m.count })}${m.top?.length ? ' · ' + esc(m.top.join(', ')) : ''}</small></div><button type="button" class="ibtn fill" data-p="${k}" aria-label="${te('watch_x', { name: fmtClock(m.start) })}">${solid('play', 18)}</button></div>`).join('') : `<p class="empty">${te('mom_none')}</p>`;
       paintGo();
     };
     const get = async () => {
@@ -206,7 +206,7 @@ export function videoView(_, params) {
   const setOut = (s) => { b = Math.min(dur, Math.max(s, a + 0.1)); paintCut(); };
   const tabCut = (el) => {
     el.innerHTML = `${pair(field(t('trim_in'), 'x-in', fmtTime(a), { attrs: 'inputmode="decimal" data-free' }), field(t('trim_out'), 'x-out', fmtTime(b), { attrs: 'inputmode="decimal" data-free' }))}
-      ${pair(btn(t('trim_set_in'), '', 'id="x-si"'), btn(t('trim_set_out'), '', 'id="x-so"'))}<p class="muted" id="x-len">${te('v_cut_wait')}</p>${modeSelect()}${destSelect()}${btn(t('v_cut_go'), 'cut', 'id="x-go" disabled', 'primary wide')}`;
+      ${pair(btn(t('trim_set_in'), 'cutIn', 'id="x-si"'), btn(t('trim_set_out'), 'cutOut', 'id="x-so"'))}<p class="muted" id="x-len">${te('v_cut_wait')}</p>${modeSelect()}${destSelect()}${btn(t('v_cut_go'), 'cut', 'id="x-go" disabled', 'primary wide')}`;
     wireDest(); wireMode();
     const typed = (e, set) => { const s = parseTime(e.target.value); if (Number.isNaN(s) || !dur) paintCut(); else set(s); };
     $('#x-in').onchange = (e) => typed(e, setIn);

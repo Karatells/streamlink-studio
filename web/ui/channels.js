@@ -1,5 +1,5 @@
 /* Channels: what is being recorded, what needs attention, the rest; and the form of one channel. */
-import { $, $$, esc, t, te, api, toast, guard, ic, btn, link, avatar, field, select, toggle, pair, card, secret, saveBar, clearDirty, ask, fmtSize, fmtClock, platformName, state, settings, refresh } from './core.js';
+import { $, $$, esc, t, te, api, toast, guard, ic, emptyBox, btn, link, avatar, field, select, toggle, pair, card, secret, saveBar, clearDirty, ask, fmtSize, fmtClock, platformName, state, settings, refresh } from './core.js';
 
 export const qualities = () => [['best', t('q_best')], ...['1080p60', '1080p', '720p60', '720p', '480p'].map((q) => [q, q]), ['audio_only', t('q_audio')]];
 /* A list of usual qualities that also keeps an unusual value typed earlier. */
@@ -28,7 +28,7 @@ function problem(c) {
     if (p === 'twitch') return [t('pr_twitch'), link(t('pr_twitch_go'), 'key', c.auth_mode === 'custom' ? `#/channel/${c.id}` : '#/settings/accounts', '', 'primary')];
     return [t('pr_auth'), link(t('pr_auth_go'), 'key', `#/channel/${c.id}`, '', 'primary')];
   }
-  return [t('pr_other'), btn(t('ch_check'), '', `data-act="check" data-id="${c.id}"`)];
+  return [t('pr_other'), btn(t('ch_check'), 'upd', `data-act="check" data-id="${c.id}"`)];
 }
 
 export function channelsView() {
@@ -63,13 +63,13 @@ export function channelsView() {
     if (s !== sig && !list.contains(document.activeElement?.closest?.('details'))) {
       const focus = document.activeElement?.dataset?.auto || document.activeElement?.dataset?.id, kind = document.activeElement?.dataset?.auto ? 'auto' : 'id';
       sig = s;
-      list.innerHTML = !chs.length ? `<div class="card empty"><p>${te('no_channels')}</p>${link(t('ch_add'), 'plus', '#/channel/new', '', 'primary')}</div>` : `
+      list.innerHTML = !chs.length ? `<div class="card">${emptyBox('tv', t('no_channels'), link(t('ch_add'), 'plus', '#/channel/new', '', 'primary'))}</div>` : `
         ${rec.length ? `<div class="lives">${rec.map((c) => `<section class="live"><div class="row nowrap">${avatar(c.display_name, c.plugin)}<div class="grow"><strong>${esc(c.display_name)}</strong><span>${esc(c.title || t('state_rec'))}</span></div><a class="ibtn" href="#/channel/${c.id}" aria-label="${te('ch_setup_x', { name: c.display_name })}" title="${te('ch_setup')}">${ic('gear', 20)}</a></div>
           <div class="live-b"><div><span class="clock">${fmtClock((Date.now() - new Date(c.recording_since)) / 1000)}</span><span>${meta(platformName(c.plugin), c.recording_quality, c.recording_size ? fmtSize(c.recording_size) : '', c.chat_messages != null ? t('ch_chat_n', { n: c.chat_messages.toLocaleString() }) : '')}</span></div>${btn(t('stop'), 'stop', `data-act="stop" data-id="${c.id}" aria-label="${te('ch_stop_x', { name: c.display_name })}"`, 'danger')}</div></section>`).join('')}</div>` : ''}
-        ${bad.length ? card(t('ch_attention'), bad.map((c) => { const [text, act] = problem(c); return rowHtml(c, esc(text), 'warn', act) + (c.error ? `<details class="more"><summary>${te('ch_details')}</summary><p>${esc(c.error)}</p></details>` : ''); }).join('')) : ''}
-        ${rest.length ? card(rec.length || bad.length ? t('ch_rest') : '', rest.map((c) => (c.status === 'live'
-    ? rowHtml(c, meta(t('ch_live'), c.title), 'ok', btn(t('ch_record'), 'play', `data-act="record" data-id="${c.id}"`, 'primary'))
-    : rowHtml(c, c.status === 'checking' ? te('ch_checking') : meta(t('ch_offline'), c.last_check ? t('ch_checked', { ago: ago(c.last_check) }) : ''), '', btn(t('ch_check'), '', `data-act="check" data-id="${c.id}"`)))).join('')) : ''}`;
+        ${bad.length ? card(['warn', t('ch_attention')], bad.map((c) => { const [text, act] = problem(c); return rowHtml(c, esc(text), 'warn', act) + (c.error ? `<details class="more"><summary>${te('ch_details')}</summary><p>${esc(c.error)}</p></details>` : ''); }).join('')) : ''}
+        ${rest.length ? card(rec.length || bad.length ? ['tv', t('ch_rest')] : '', rest.map((c) => (c.status === 'live'
+    ? rowHtml(c, meta(t('ch_live'), c.title), 'ok', btn(t('ch_record'), 'rec', `data-act="record" data-id="${c.id}"`, 'primary'))
+    : rowHtml(c, c.status === 'checking' ? te('ch_checking') : meta(t('ch_offline'), c.last_check ? t('ch_checked', { ago: ago(c.last_check) }) : ''), '', btn(t('ch_check'), 'upd', `data-act="check" data-id="${c.id}"`)))).join('')) : ''}`;
       if (focus) $(`[data-${kind}="${focus}"]`, list)?.focus({ preventScroll: true });
     } else $$('.clock', list).forEach((el, k) => { if (rec[k]) el.textContent = fmtClock((Date.now() - new Date(rec[k].recording_since)) / 1000); });
   };
@@ -91,10 +91,10 @@ export function channelView(id) {
       ${card('', field(t('ch_url'), 'f-url', ch.url, { ph: 'https://twitch.tv/…', attrs: 'inputmode="url" autocapitalize="none" required' }),
     pair(field(t('ch_name'), 'f-name', ch.name, { hint: t('ch_name_hint') }), qualityField(t('ch_quality'), 'f-q', ch.quality, t('ch_quality_hint'), t('q_default', { q: settings.default_quality === 'best' ? t('q_best') : settings.default_quality }))),
     toggle(t('ch_auto'), 'id="f-auto"', ch.auto_record, t('ch_auto_hint')))}
-      <div data-site="twitch">${card(t('ch_twitch'), select(t('ch_token'), 'f-mode', [['global', t('ch_token_global')], ['custom', t('ch_token_own')]], ch.auth_mode),
+      <div data-site="twitch">${card(['key', t('ch_twitch')], select(t('ch_token'), 'f-mode', [['global', t('ch_token_global')], ['custom', t('ch_token_own')]], ch.auth_mode),
     `<div id="f-tokbox">${secret(t('oauth_token'), 'f-token', ch.has_token, t('ch_token_hint'))}</div>`, toggle(t('ch_ads'), 'id="f-ads"', ch.disable_ads), toggle(t('ch_ll'), 'id="f-ll"', ch.low_latency, t('ch_ll_hint')))}</div>
-      <div data-site="patreon">${card(t('ch_patreon'), secret('session_id', 'f-sid', ch.has_patreon_session, t('ch_sid_hint'), settings.has_patreon_session ? t('ch_sid_global') : ''))}</div>
-      ${card(t('ch_cookies'), `<p class="muted">${te('cookies_hint')}</p><div class="row">${btn(t('upload_cookies'), 'up', 'id="ck-up"')}<span class="muted" id="ck-st"></span>${btn(t('secret_clear'), 'bin', 'id="ck-rm"', 'ghost danger')}</div><input type="file" id="ck-file" accept=".txt,text/plain" hidden>`)}
+      <div data-site="patreon">${card(['key', t('ch_patreon')], secret('session_id', 'f-sid', ch.has_patreon_session, t('ch_sid_hint'), settings.has_patreon_session ? t('ch_sid_global') : ''))}</div>
+      ${card(['cookie', t('ch_cookies')], `<p class="muted">${te('cookies_hint')}</p><div class="row">${btn(t('upload_cookies'), 'up', 'id="ck-up"')}<span class="muted" id="ck-st"></span>${btn(t('secret_clear'), 'bin', 'id="ck-rm"', 'ghost danger')}</div><input type="file" id="ck-file" accept=".txt,text/plain" hidden>`)}
       <details class="card"><summary>${te('ch_more')}</summary><div class="inner">
         ${pair(select(t('ch_chat'), 'f-chat', [['', t('chat_ch_default')], ['on', t('chat_ch_on')], ['off', t('chat_ch_off')]], ch.chat, t('ch_chat_hint')), field(t('ch_interval'), 'f-iv', ch.check_interval || '', { type: 'number', ph: String(settings.default_interval || 60), attrs: 'min="15" inputmode="numeric"', hint: t('ch_interval_hint') }))}
         ${field(t('ch_template'), 'f-tpl', ch.filename_template, { ph: settings.default_template, hint: t('ch_template_hint') })}

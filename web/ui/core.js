@@ -1,5 +1,6 @@
 /* Shared by every screen: formatting, requests, translations, theme, dialogs, forms. */
 import { languages, defaultLanguage } from '../languages.config.js';
+import { LINE, DUO, FILL } from './icons.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -111,18 +112,11 @@ export function toast(msg, isErr, opt = {}) {
 export const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
 
 /* -------------------------------------------------------------- icons */
-const I = {
-  play: 'M7 4 L20 12 L7 20 Z', pin: 'M6 3 H18 V21 L12 16 L6 21 Z', star: 'M13 2 L4 14 H11 L10 22 L20 9 H13 Z', chat: 'M4 4 H20 V16 H9 L4 20 Z',
-  cut: 'M6 9 a3 3 0 1 0 0 -6 a3 3 0 0 0 0 6 M6 21 a3 3 0 1 0 0 -6 a3 3 0 0 0 0 6 M20 4 L8.1 15.9 M14.5 14.5 L20 20 M8.1 8.1 L12 12',
-  zip: 'M4 9 H9 V4 M20 9 H15 V4 M4 15 H9 V20 M20 15 H15 V20', mp4: 'M4 12 H18 M13 6 L19 12 L13 18', down: 'M12 3 V15 M7 10 L12 15 L17 10 M4 20 H20',
-  up: 'M12 16 V4 M7 9 L12 4 L17 9 M4 20 H20', edit: 'M4 20 H8 L19 9 L15 5 L4 16 Z', folder: 'M3 6 H9 L11 8 H21 V19 H3 Z', copy: 'M9 9 H20 V20 H9 Z M5 15 H4 V4 H15 V5',
-  bin: 'M4 7 H20 M9 7 V4 H15 V7 M6 7 L7 21 H17 L18 7', x: 'M6 6 L18 18 M18 6 L6 18', search: 'M10.5 17 a6.5 6.5 0 1 0 0 -13 a6.5 6.5 0 0 0 0 13 M15.5 15.5 L21 21',
-  filt: 'M4 6 H20 M7 12 H17 M10 18 H14', merge: 'M5 4 V8 L12 13 V21 M19 4 V8 L12 13', check: 'M5 12 L10 17 L19 7', tv: 'M3 6 H21 V18 H3 Z M8 22 H16',
-  gear: 'M4 7 H14 M18 7 H20 M16 5 V9 M4 17 H6 M10 17 H20 M8 15 V19', act: 'M3 12 H8 L11 4 L14 20 L16 12 H21', back: 'M15 5 L8 12 L15 19', stop: 'M6 6 H18 V18 H6 Z',
-  plus: 'M12 5 V19 M5 12 H19', key: 'M14 10 a5 5 0 1 0 -3 3 L13 15 H16 V18 H19 V21 H22 V18 Z', undo: 'M4 9 H14 a5 5 0 0 1 0 10 H8 M8 5 L4 9 L8 13', warn: 'M12 4 L22 20 H2 Z M12 10 V14 M12 17 V17.1',
-  file: 'M6 3 H14 L19 8 V21 H6 Z M14 3 V8 H19', disk: 'M4 5 H20 V19 H4 Z M4 14 H20 M16 16.5 V16.6', out: 'M10 4 H4 V20 H10 M9 12 H20 M16 8 L20 12 L16 16', ext: 'M13 4 H20 V11 M20 4 L11 13 M18 14 V20 H4 V6 H10',
-};
-export const ic = (name, size = 18, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="${I[name]}"/></svg>`;
+const svg = (paths, size, cls) => `<svg class="ic ${cls}" viewBox="0 0 256 256" width="${size}" height="${size}" aria-hidden="true">${paths}</svg>`;
+export const ic = (name, size = 19, cls = '') => svg(LINE[name], size, cls);
+export const duo = (name, size = 22, cls = '') => svg(DUO[name], size, cls); // menus, headings, empty screens
+export const solid = (name, size = 20, cls = '') => svg(FILL[name], size, cls);
+export const emptyBox = (icon, text, more = '') => `<div class="empty">${duo(icon, 56)}<p>${esc(text)}</p>${more}</div>`;
 export const btn = (label, icon, attrs = '', cls = '') => `<button type="button" class="btn ${cls}" ${attrs}>${icon ? ic(icon) : ''}<span>${esc(label)}</span></button>`;
 export const link = (label, icon, href, attrs = '', cls = '') => `<a class="btn ${cls}" href="${esc(href)}" ${attrs}>${icon ? ic(icon) : ''}<span>${esc(label)}</span></a>`;
 export const iconBtn = (label, icon, attrs = '', cls = '') => `<button type="button" class="ibtn ${cls}" aria-label="${esc(label)}" title="${esc(label)}" ${attrs}>${ic(icon, 20)}</button>`;
@@ -178,7 +172,7 @@ export function saveBar(root, save, reset, extra) {
   const bar = document.createElement('div');
   bar.className = 'savebar';
   bar.hidden = true;
-  bar.innerHTML = `<span role="status">${te('sb_text')}</span>${btn(t('sb_undo'), '', 'data-u')}${btn(t('save'), '', 'data-s', 'primary')}`;
+  bar.innerHTML = `<span role="status">${te('sb_text')}</span>${btn(t('sb_undo'), 'undo', 'data-u')}${btn(t('save'), 'save', 'data-s', 'primary')}`;
   root.append(bar);
   const dirty = trackForm(root, extra);
   const sync = () => { bar.hidden = !dirty(); };
@@ -203,7 +197,9 @@ export const select = (label, id, opts, cur, hint = '', attrs = '') =>
 export const toggle = (label, attrs, on, hint = '') =>
   `<label class="tgl"><span><b>${esc(label)}</b>${hintHtml(hint)}</span><input type="checkbox" role="switch" ${attrs} ${on ? 'checked' : ''}></label>`;
 export const pair = (...a) => `<div class="pair">${a.join('')}</div>`;
-export const card = (title, ...body) => `<section class="card">${title ? `<h2>${esc(title)}</h2>` : ''}${body.join('')}</section>`;
+/* title: text or [icon, text] */
+export const heading = (title) => (Array.isArray(title) ? `<h2 class="hd">${duo(title[0], 24)}<span>${esc(title[1])}</span></h2>` : title ? `<h2>${esc(title)}</h2>` : '');
+export const card = (title, ...body) => `<section class="card">${heading(title)}${body.join('')}</section>`;
 export const bar = (pct, cls = '') => `<div class="bar ${cls}" role="progressbar" ${pct == null ? '' : `aria-valuenow="${Math.round(pct)}"`} aria-valuemin="0" aria-valuemax="100"><i style="width:${pct ?? 35}%"></i></div>`;
 /* A stored secret is never sent to the browser: an empty field keeps it. */
 export const secret = (label, id, has, hint, ph = '') => field(label, id, '', { type: 'password', hint, ph: has ? t('secret_set') : ph })
@@ -245,7 +241,7 @@ export function askName(title, value, ok, onOk) {
 /* ----------------------------------------------------- preview strips */
 /* One JPEG with 8 frames side by side, slid under the mouse. */
 const FRAMES = 8;
-export const thumb = (ref, icon = 'play') => `<span class="thumb" data-ref="${esc(ref)}">${ic(icon, 26)}</span>`;
+export const thumb = (ref, icon = 'film') => `<span class="thumb" data-ref="${esc(ref)}">${duo(icon, 34)}</span>`;
 const ready = new Map(); // ref -> url; keeps previews in place when a list is drawn again
 const show = (el, url) => { el.style.backgroundImage = `url("${url}")`; el.classList.add('ready'); };
 function loadThumb(el) {

@@ -28,7 +28,7 @@ and lets you play, convert and trim recordings in the browser.
 * **Smart moments** – for videos with a saved chat (enable the JSONL format) the *Moments* tab of the video page finds the bursts of chat activity (laughter, hype, raids and subs weigh more) and suggests them as clips. Pick sensitivity, preview a moment with ▶, switch on the ones you want and cut them in one go – next to the original or straight into a folder (Fast or Accurate cut; files are named `<name>_moment_<hh-mm-ss>.mp4`). The detector sums chat over a sliding 20-second window and takes the strongest, well-separated peaks above the average (a few messages are never a "moment"). API: `GET /api/moments?ref=…&sens=low|normal|high&n=8`, `POST /api/moments/clip`.
 * **Bulk actions** – press **Select** in the library to keep, move, **merge**, compress or delete several videos at once. Merging joins the files from the oldest to the newest start time with ffmpeg's concat demuxer and stream copy (no re-encoding; all files must share one format, optionally delete the originals afterwards).
 * **Converter & trim editor** – lossless TS/MKV/FLV → MP4 remux; visual IN/OUT timeline with *Fast Cut* (lossless) or *Accurate Cut* (re-encode).
-* **UI** – works on phones, tablets and computers; English / Українська / Русский (add more by dropping a JSON file), dark / light / system theme.
+* **UI** – works on phones, tablets and computers; English / Українська / Русский (add more by dropping a JSON file), dark / light / system theme. Icons: [Phosphor](https://phosphoricons.com) (MIT), built in, nothing is loaded from other sites.
 * **Single static binary** – the UI is embedded with `go:embed`; state lives in one JSON file.
 
 ## Install (Linux, systemd)

@@ -1,8 +1,8 @@
 /* Activity: jobs in progress on the left, everything that happened on the right. */
-import { $, esc, t, te, api, guard, ic, btn, link, bar, ask, fmtSpan, fmtHM, dayLabel, ymd, state, settings, refresh } from './core.js';
+import { $, esc, t, te, api, guard, duo, btn, link, heading, emptyBox, bar, ask, fmtSpan, fmtHM, dayLabel, ymd, state, settings, refresh } from './core.js';
 import { videoUrl } from './library.js';
 
-const ICON = { stream_live: ['tv', 'live'], stream_ended: ['check', 'ok'], rec_failed: ['warn', 'bad'], auth_error: ['key', 'warn'], job_started: ['zip', 'accent'], job_done: ['check', 'ok'], job_failed: ['warn', 'bad'], disk_low: ['disk', 'warn'], cleanup_done: ['bin', ''], update_available: ['up', 'accent'] };
+const ICON = { stream_live: ['rec', 'live'], stream_ended: ['done', 'ok'], rec_failed: ['warn', 'bad'], auth_error: ['key', 'warn'], job_started: ['zip', 'accent'], job_done: ['done', 'ok'], job_failed: ['warn', 'bad'], disk_low: ['disk', 'warn'], cleanup_done: ['broom', ''], update_available: ['upd', 'accent'] };
 const GROUP = { stream_live: 'streams', stream_ended: 'streams', job_started: 'jobs', job_done: 'jobs', job_failed: 'jobs' };
 export const EVENTS = Object.keys(ICON);
 
@@ -42,8 +42,8 @@ function jobHtml(j) {
 
 export function activityView() {
   const root = $('#view');
-  root.innerHTML = `<h1>${te('nav_activity')}</h1><div class="cols"><section class="card c1"><h2>${te('act_jobs')}</h2><div id="a-jobs"></div></section>
-    <section class="card c2"><div class="fhead"><h2>${te('act_events')}</h2>${btn(t('ntf_clear'), 'bin', 'id="a-clear"', 'ghost')}</div><div class="chips" id="a-f"></div><div id="a-list"></div></section></div>`;
+  root.innerHTML = `<h1>${te('nav_activity')}</h1><div class="cols"><section class="card c1">${heading(['cpu', t('act_jobs')])}<div id="a-jobs"></div></section>
+    <section class="card c2"><div class="fhead">${heading(['bell', t('act_events')])}${btn(t('ntf_clear'), 'bin', 'id="a-clear"', 'ghost')}</div><div class="chips" id="a-f"></div><div id="a-list"></div></section></div>`;
   let items = [], first = null, last = 0, group = 'all', timer = null, sj = '', sn = '', max = 100;
   const paintF = () => { $('#a-f').innerHTML = ['all', 'streams', 'jobs', 'system'].map((g) => `<button type="button" class="chip" data-g="${g}" aria-pressed="${g === group}">${te('ntf_group_' + g)}</button>`).join(''); };
   const paint = () => {
@@ -55,8 +55,8 @@ export function activityView() {
       day = d;
       const [icon, cls] = ICON[n.type] || ['act', ''], to = notifLink(n);
       const act = { auth_error: 'ntf_fix', update_available: 'upd_banner_view', disk_low: 'ntf_free', job_done: 'ntf_watch' }[n.type];
-      return `${head}<div class="ev${fresh ? ' new' : ''}"><span class="ev-i ${cls}">${ic(icon, 20)}</span><div class="grow"><span>${esc(notifText(n))}</span><small>${fmtHM(n.time)}${fresh ? ' · ' + te('ntf_new') : ''}</small></div>${act ? link(t(act), '', to) : ''}</div>`;
-    }).join('') + (rows.length > max ? btn(t('lib_more'), '', 'id="a-more"', 'wide') : '') || `<p class="empty">${te('ntf_none')}</p>`;
+      return `${head}<div class="ev${fresh ? ' new' : ''}"><span class="ev-i ${cls}">${duo(icon, 22)}</span><div class="grow"><span>${esc(notifText(n))}</span><small>${fmtHM(n.time)}${fresh ? ' · ' + te('ntf_new') : ''}</small></div>${act ? link(t(act), { auth_error: 'key', update_available: 'upd', disk_low: 'disk', job_done: 'film' }[n.type], to) : ''}</div>`;
+    }).join('') + (rows.length > max ? btn(t('lib_more'), '', 'id="a-more"', 'wide') : '') || emptyBox('bell', t('ntf_none'));
   };
   $('#a-f').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) { group = b.dataset.g; max = 100; paintF(); paint(); $(`[data-g=${group}]`).focus(); } };
   $('#a-list').onclick = (e) => { if (e.target.closest('#a-more')) { max += 100; paint(); } };

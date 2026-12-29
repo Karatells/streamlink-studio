@@ -1,5 +1,5 @@
 /* Dialogs used by the library and the video page, and the file operations behind them. */
-import { $, $$, esc, enc, t, te, api, toast, guard, ic, btn, select, toggle, pair, openDialog, ask, askName, fmtSize, fmtWhen, settings, refresh } from './core.js';
+import { $, $$, esc, enc, t, te, api, toast, guard, duo, btn, select, toggle, pair, openDialog, ask, askName, fmtSize, fmtWhen, settings, refresh } from './core.js';
 
 export const isKept = (ref) => ref.startsWith('saved/');
 export const rel = (ref) => ref.slice(6);
@@ -24,11 +24,11 @@ export function titleOf(i) {
 export function pickFolder({ title, ok, start = '', exclude = [] }) {
   return new Promise((resolve) => {
     let cur = start, folders = [], res = null;
-    const d = openDialog({ title, body: `<div class="picker"></div>${btn(t('f_new_folder'), 'plus', 'data-new')}`, foot: btn(ok, '', 'data-ok', 'primary wide'), onClose: () => resolve(res) });
+    const d = openDialog({ title, body: `<div class="picker"></div>${btn(t('f_new_folder'), 'folderPlus', 'data-new')}`, foot: btn(ok, '', 'data-ok', 'primary wide'), onClose: () => resolve(res) });
     const blocked = (p) => exclude.some((x) => p === x || p.startsWith(x + '/'));
     const paint = () => {
       $('.picker', d).innerHTML = [{ path: '', name: t('f_no_folder'), depth: -1 }, ...folders].map((f) =>
-        `<button type="button" class="navi" aria-pressed="${f.path === cur}" style="padding-left:${14 + (f.depth + 1) * 20}px" data-p="${esc(f.path)}" ${blocked(f.path) ? 'disabled' : ''}>${ic(f.path ? 'folder' : 'pin')}<span>${esc(f.name)}</span></button>`).join('');
+        `<button type="button" class="navi" aria-pressed="${f.path === cur}" style="padding-left:${14 + (f.depth + 1) * 20}px" data-p="${esc(f.path)}" ${blocked(f.path) ? 'disabled' : ''}>${duo(f.path ? 'folder' : 'film', 21)}<span>${esc(f.name)}</span></button>`).join('');
     };
     const load = async () => { folders = (await api('GET', '/files/tree')).folders; if (!folders.some((f) => f.path === cur)) cur = ''; paint(); };
     $('.picker', d).onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { cur = b.dataset.p; paint(); $(`[data-p="${window.CSS.escape(cur)}"]`, d)?.focus(); } };
@@ -94,7 +94,7 @@ export function askDelete(items, folder) {
       title, cls: 'narrow',
       body: `${items.length === 1 && !folder ? `<p class="strong">${esc(items[0].name)}</p>` : ''}${folder ? `<p>${te('del_folder_text')}</p>` : ''}
         <p>${mode === 'purge' ? te('del_forever_text') : te('del_text', { days: settings.trash_days || 3 })}</p>
-        <div class="stack">${mode === 'purge' ? '' : btn(t('del_trash'), 'bin', 'data-go="0"', 'primary')}${btn(hard, '', 'data-go="1"', 'danger')}${btn(t('cancel'), '', 'data-x', 'ghost')}</div>`,
+        <div class="stack">${mode === 'purge' ? '' : btn(t('del_trash'), 'bin', 'data-go="0"', 'primary')}${btn(hard, 'x', 'data-go="1"', 'danger')}${btn(t('cancel'), '', 'data-x', 'ghost')}</div>`,
       onClose: () => resolve(run || []),
     });
     $$('[data-go]', d).forEach((b) => { b.onclick = () => { run = deleteRefs(refs, b.dataset.go === '1').catch((e) => { toast(e.message, true); return []; }); d.close(); }; });
