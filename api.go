@@ -154,6 +154,8 @@ type SettingsView struct {
 	MinFreeGB     int    `json:"min_free_gb"`
 	MinFreeAction string `json:"min_free_action"`
 	RetainAuto    bool   `json:"retain_auto"`
+	TrashDays     int    `json:"trash_days"`
+	DeleteMode    string `json:"delete_mode"` // ask | trash | purge
 
 	FTPOn         bool   `json:"ftp_on"`
 	FTPPort       int    `json:"ftp_port"`
@@ -187,7 +189,7 @@ func settingsView(s Settings) SettingsView {
 	if s.ChatFormats == nil {
 		cf = []string{"txt"}
 	}
-	return SettingsView{RetainDays: s.RetainDays, RetainMaxGB: s.RetainMaxGB, MinFreeGB: s.MinFreeGB, MinFreeAction: rulesFrom(s).Action, RetainAuto: s.RetainAuto, ChatAll: s.ChatAll, ChatFormats: cf, FTPOn: s.FTPOn, FTPPort: port, FTPUser: s.FTPUser, HasFTPPass: s.FTPPass != "", FTPReadOnly: s.FTPReadOnly,
+	return SettingsView{TrashDays: trashDays(s), DeleteMode: orDefault(s.DeleteMode, "ask"), RetainDays: s.RetainDays, RetainMaxGB: s.RetainMaxGB, MinFreeGB: s.MinFreeGB, MinFreeAction: rulesFrom(s).Action, RetainAuto: s.RetainAuto, ChatAll: s.ChatAll, ChatFormats: cf, FTPOn: s.FTPOn, FTPPort: port, FTPUser: s.FTPUser, HasFTPPass: s.FTPPass != "", FTPReadOnly: s.FTPReadOnly,
 		FTPRequireTLS: s.FTPRequireTLS, FTPPassive: s.FTPPassive, FTPPublicIP: s.FTPPublicIP, TelegramOn: s.TelegramOn, HasTelegramToken: s.TelegramToken != "", TelegramUsers: append([]int64{}, s.TelegramUsers...),
 		TelegramControl: s.TelegramControl, TelegramTypes: tt, TelegramLang: s.TelegramLang, HasTwitchToken: s.TwitchToken != "", HasPatreon: s.PatreonSession != "", HasCookies: s.HasCookies, Proxy: s.Proxy,
 		DefaultQuality: s.DefaultQuality, DefaultInterval: s.DefaultInterval, DefaultTemplate: s.DefaultTemplate,
@@ -585,6 +587,8 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		MinFreeGB       *int      `json:"min_free_gb"`
 		MinFreeAction   *string   `json:"min_free_action"`
 		RetainAuto      *bool     `json:"retain_auto"`
+		TrashDays       *int      `json:"trash_days"`
+		DeleteMode      *string   `json:"delete_mode"`
 		ChatAll         *bool     `json:"chat_all"`
 		ChatFormats     *[]string `json:"chat_formats"`
 		FTPOn           *bool     `json:"ftp_on"`
@@ -784,6 +788,22 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.RetainAuto != nil {
 		s.RetainAuto = *in.RetainAuto
+	}
+	if in.TrashDays != nil {
+		if *in.TrashDays < 1 || *in.TrashDays > maxTrashDays {
+			writeErr(w, errBad("trash: 1-365 days"))
+			return
+		}
+		s.TrashDays = *in.TrashDays
+	}
+	if in.DeleteMode != nil {
+		switch *in.DeleteMode {
+		case "ask", "trash", "purge":
+			s.DeleteMode = *in.DeleteMode
+		default:
+			writeErr(w, errBad("delete mode must be ask, trash or purge"))
+			return
+		}
 	}
 	if in.ChatAll != nil {
 		s.ChatAll = *in.ChatAll
@@ -1179,6 +1199,13 @@ func (a *API) Routes(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/channels/{id}/check", a.channelAction("check"))
 	mux.HandleFunc("PUT /api/channels/{id}/cookies", a.putCookies(false))
 	mux.HandleFunc("DELETE /api/channels/{id}/cookies", a.deleteCookies(false))
+
+	mux.HandleFunc("GET /api/library", a.library)
+	mux.HandleFunc("POST /api/library/delete", a.libraryDelete)
+	mux.HandleFunc("GET /api/activity", a.activity)
+	mux.HandleFunc("GET /api/trash", a.trashList)
+	mux.HandleFunc("POST /api/trash/restore", a.trashAction(true))
+	mux.HandleFunc("POST /api/trash/delete", a.trashAction(false))
 
 	mux.HandleFunc("GET /api/recordings", a.recordings)
 	mux.HandleFunc("GET /api/recordings/{name}/stream", a.streamRec(false))

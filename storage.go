@@ -166,6 +166,13 @@ func (m *Manager) removeRecording(name string) error {
 
 // RunCleanup deletes what the plan lists. Returns the number of files and bytes.
 func (m *Manager) RunCleanup(r CleanupRules) (int, int64) {
+	if r.MinFreeGB > 0 && r.Action == "clean" { // the trash goes before anything still in the library
+		if d := statDisk(m.cfg.RecDir); d != nil {
+			if freed := m.trashForSpace(int64(r.MinFreeGB)*gib - int64(d.Free)); freed > 0 {
+				m.elog.Add(Channel{}, "cleanup", "info", "storage cleanup: trash emptied for space, "+fmtBytes(freed)+" freed", "")
+			}
+		}
+	}
 	plan := m.PlanCleanup(r, time.Now())
 	n, size := 0, int64(0)
 	for _, it := range plan.Items {
@@ -194,6 +201,7 @@ var lowNotified struct {
 // storageOnce is one pass of the background job.
 func (m *Manager) storageOnce() {
 	s := m.st.Settings()
+	m.expireTrash(time.Now())
 	r := rulesFrom(s)
 	if s.RetainAuto && r.any() {
 		if n, size := m.RunCleanup(r); n > 0 {

@@ -21,8 +21,8 @@ import (
 
 const (
 	thumbCount   = 8
-	thumbW       = 160
-	thumbH       = 90
+	thumbW       = 320
+	thumbH       = 180
 	thumbWorkers = 2
 )
 
@@ -40,7 +40,7 @@ func newThumbCache() *thumbCache {
 func (m *Manager) thumbDir() string { return filepath.Join(m.cfg.DataDir, "thumbs") }
 
 func thumbKey(ref string, size int64, mod time.Time) string {
-	h := sha1.Sum([]byte(fmt.Sprintf("%s|%d|%d", ref, size, mod.UnixNano())))
+	h := sha1.Sum([]byte(fmt.Sprintf("%dpx|%s|%d|%d", thumbH, ref, size, mod.UnixNano())))
 	return hex.EncodeToString(h[:10])
 }
 
@@ -66,9 +66,18 @@ func thumbArgs(in, out string, dur float64) []string {
 // Thumb returns the path of the cached preview strip of ref, rendering it first
 // when needed. A 404 error means the file has no usable video.
 func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
-	in, err := m.srcFileLoose(ref)
-	if err != nil {
-		return "", err
+	var in string
+	if id, ok := strings.CutPrefix(ref, "trash/"); ok { // same file, same cached strip
+		it, dir, err := m.trashFind(id)
+		if err != nil {
+			return "", err
+		}
+		in, ref = filepath.Join(dir, "files", it.Name), it.Ref
+	} else {
+		var err error
+		if in, err = m.srcFileLoose(ref); err != nil {
+			return "", err
+		}
 	}
 	fi, err := os.Stat(in)
 	if err != nil {

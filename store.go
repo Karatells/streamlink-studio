@@ -70,6 +70,8 @@ type Settings struct {
 	MinFreeGB     int    `json:"min_free_gb"`     // warn (or clean) when free space is lower
 	MinFreeAction string `json:"min_free_action"` // "warn" | "clean"
 	RetainAuto    bool   `json:"retain_auto"`     // apply the rules automatically
+	TrashDays     int    `json:"trash_days"`      // how long deleted videos can be restored (0 = default)
+	DeleteMode    string `json:"delete_mode"`     // what the UI does on delete: "" = ask, "trash", "purge"
 
 	// Chat capture while recording (Twitch).
 	ChatAll     bool     `json:"chat_all"`     // capture chat of every Twitch channel by default

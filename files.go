@@ -713,6 +713,7 @@ func (m *Manager) RestoreRecordings(paths []string) *OpResult {
 			if err = moveEntry(src, filepath.Join(m.cfg.RecDir, name)); err == nil {
 				moveChat(filepath.Dir(src), filepath.Base(src), m.cfg.RecDir, name, false)
 				m.meta.rekey(savedPrefix+rel, name)
+				m.freshen(filepath.Join(m.cfg.RecDir, name))
 				res.Done = append(res.Done, MoveResult{rel, name})
 				continue
 			}
