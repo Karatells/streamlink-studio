@@ -18,7 +18,7 @@
   ],
   "shortcuts": [
     { "name": "Channels", "url": "./#/channels", "icons": [{ "src": "pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
-    { "name": "Recordings", "url": "./#/recordings", "icons": [{ "src": "pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
-    { "name": "Notifications", "url": "./#/notifications", "icons": [{ "src": "pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
+    { "name": "Library", "url": "./#/library", "icons": [{ "src": "pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Activity", "url": "./#/activity", "icons": [{ "src": "pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }

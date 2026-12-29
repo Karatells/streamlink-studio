@@ -21,7 +21,6 @@ function detectLang() {
 function translate() {
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   setEye(false);
-  applyTheme();
   if (lastError) showError(lastError.key, lastError.vars); // keep the message in the new language
 }
 async function setLang(code) {
@@ -32,17 +31,13 @@ async function setLang(code) {
   translate();
 }
 
-/* theme (same storage key as the main app) */
-const THEMES = ['dark', 'light', 'auto'];
-const ICON = { dark: '🌙', light: '☀️', auto: '🌓' };
+/* theme (chosen in the panel, same storage key) */
 function applyTheme() {
   const th = localStorage.getItem('theme') || 'dark';
   const dark = th === 'dark' || (th === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.classList.toggle('dark', dark);
-  $('#theme').textContent = ICON[th];
-  $('#theme').title = t('theme_' + th);
   const mt = document.querySelector('meta[name=theme-color]');
-  if (mt) mt.content = dark ? '#0f111a' : '#ffffff';
+  if (mt) mt.content = dark ? '#0f111a' : '#f4f5f9';
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
@@ -62,14 +57,10 @@ function showError(key, vars) {
   const box = $('#err');
   box.textContent = t(key, vars);
   box.hidden = false;
-  box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
 }
 function clearError() { lastError = null; $('#err').hidden = true; }
 
-function busy(on) {
-  $('#go').disabled = on;
-  $('#go .spin').hidden = !on;
-}
+const busy = (on) => { $('#go').disabled = on; };
 
 async function submit(e) {
   e.preventDefault();
@@ -102,20 +93,15 @@ async function submit(e) {
     if (!a.auth_required || a.authenticated) { location.replace('./'); return; }
   } catch { /* show the form anyway */ }
 
+  applyTheme();
   fallback = await loadLocale(defaultLanguage);
   const sel = $('#lang');
   sel.innerHTML = languages.map((l) => `<option value="${l.code}">${l.name}</option>`).join('');
   sel.onchange = () => setLang(sel.value);
-  $('#theme').onclick = () => {
-    const cur = localStorage.getItem('theme') || 'dark';
-    localStorage.setItem('theme', THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
-    applyTheme();
-  };
   $('#eye').onclick = () => setEye($('#p').type === 'password');
   $('#form').addEventListener('submit', submit);
   $('#u').addEventListener('input', clearError);
   $('#p').addEventListener('input', clearError);
   registerSW();
   await setLang(detectLang());
-  document.body.classList.add('ready');
 })();

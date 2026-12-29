@@ -74,7 +74,7 @@ func TestGotifyFilterLangMuteAndPriority(t *testing.T) {
 	if msgs = get(); len(msgs) != 2 {
 		t.Fatalf("want 2 messages, got %+v", msgs)
 	}
-	if msgs[0].Key != "tok123" || msgs[0].Title != "Стример начал трансляцию" || !strings.Contains(msgs[0].Message, "bob") || msgs[0].Priority != 4 {
+	if msgs[0].Key != "tok123" || msgs[0].Title != "Эфир начался" || !strings.Contains(msgs[0].Message, "bob") || msgs[0].Priority != 4 {
 		t.Fatalf("live msg wrong: %+v", msgs[0])
 	}
 	if !strings.Contains(msgs[1].Message, "boom") || msgs[1].Priority != 8 {

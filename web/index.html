@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f111a">
+  <meta name="theme-color" content="#181b27">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="pwa/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -24,27 +24,16 @@
   </script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="#/channels"><span class="logo"></span><span>Streamlink Studio</span></a>
-    <nav id="nav">
-      <a href="#/channels" data-route="channels"></a>
-      <a href="#/recordings" data-route="recordings"></a>
-      <a href="#/saved" data-route="saved"></a>
-      <a href="#/settings" data-route="settings"></a>
-    </nav>
-    <div class="spacer"></div>
-    <a id="bell" class="icon-btn bell" href="#/notifications" aria-label="Notifications">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 9H3c0-1 3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>
-      <span class="bell-badge" id="bell-badge" hidden></span></a>
-    <select id="lang" aria-label="Language"></select>
-    <button id="theme" class="icon-btn" aria-label="Theme"></button>
-    <button id="logout" class="icon-btn" aria-label="Sign out" hidden>⏻</button>
+  <header class="top">
+    <strong>Streamlink Studio</strong>
+    <nav id="nav"></nav>
+    <a id="pill" href="#/activity" hidden></a>
   </header>
-  <div id="update-banner" class="update-banner" hidden></div>
-  <div id="install-banner" class="update-banner" hidden></div>
-  <main id="view"></main>
-  <div id="modal-root"></div>
-  <div id="toasts"></div>
+  <div id="offline" role="alert" hidden></div>
+  <div id="update-banner" class="banner" hidden></div>
+  <div id="install-banner" class="banner" hidden></div>
+  <main id="view" tabindex="-1"></main>
+  <div id="toasts" role="status"></div>
   <script type="module" src="app.js"></script>
 </body>
 </html>
