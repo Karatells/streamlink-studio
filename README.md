@@ -73,6 +73,22 @@ make build && STUDIO_DATA=./data ./streamlink-studio     # http://localhost:8080
 
 Requires Go ≥ 1.24, plus `streamlink` and `ffmpeg`/`ffprobe` on `PATH`. **No third-party Go modules.**
 
+How the code is laid out:
+
+| Folder | What is inside |
+|---|---|
+| `cmd/streamlink-studio` | start of the program: flags, wiring, shutdown |
+| `internal/studio` | the core: watching channels, recording, continuing after a restart, processing, library, trash, storage rules |
+| `internal/api` | HTTP requests of the web page, metrics, health |
+| `internal/telegram`, `internal/ftp`, `internal/update` | the bot, the FTP server, self-update; they know nothing about the API |
+| `internal/streamlink`, `internal/chat`, `internal/notify` | calls of streamlink and the choice of quality; Twitch chat and its files; notifications and Gotify |
+| `internal/store`, `auth`, `eventlog`, `metrics`, `i18n`, `version` | settings and channels, login, journal, counters, translations, build version |
+| `internal/util`, `fsutil`, `httpx` | small helpers |
+| `internal/api/apitest`, `internal/testkit` | helpers for tests |
+| `web`, `plugins` | the web page and the streamlink plugin, both built into the binary |
+
+`make vet` checks the code, `go test ./...` runs all tests (some need `ffmpeg` and `streamlink`).
+
 | Env var | Flag | Default |
 |---|---|---|
 | `STUDIO_ADDR` | `-addr` | `:8080` |

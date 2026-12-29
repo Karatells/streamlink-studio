@@ -1,3 +1,4 @@
+// Package metrics counts events and writes them in the Prometheus text format.
 package metrics
 
 import (

@@ -1,3 +1,4 @@
+// Package auth keeps the login sessions and guards the panel with a password.
 package auth
 
 import (

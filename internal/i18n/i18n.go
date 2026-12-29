@@ -1,3 +1,4 @@
+// Package i18n reads the translations shared with the web page.
 package i18n
 
 import (

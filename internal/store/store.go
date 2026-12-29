@@ -1,3 +1,4 @@
+// Package store keeps the channels and settings in studio.json.
 package store
 
 import (
@@ -12,7 +13,7 @@ import (
 )
 
 // Channel is a monitored stream source. Secrets are persisted here but are
-// never sent to the browser (see ChannelView in api.go).
+// never sent to the browser (see studio.ChannelView).
 type Channel struct {
 	ID               string    `json:"id"`
 	URL              string    `json:"url"`

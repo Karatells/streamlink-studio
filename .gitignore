@@ -1,4 +1,4 @@
-data/
-dist/
-streamlink-studio
+/data/
+/dist/
+/streamlink-studio
 *.tmp

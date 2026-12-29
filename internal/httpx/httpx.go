@@ -1,3 +1,4 @@
+// Package httpx has helpers for JSON requests, answers and errors with a status.
 package httpx
 
 import (

@@ -98,3 +98,16 @@ func ReadFile(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+// MakeSilentVideo renders a small test picture of the given length.
+func MakeSilentVideo(t *testing.T, path string, secs int) {
+	t.Helper()
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	out, err := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", fmt.Sprintf("testsrc=size=160x90:rate=2:duration=%d", secs),
+		"-pix_fmt", "yuv420p", path).CombinedOutput()
+	if err != nil {
+		t.Fatal(err, string(out))
+	}
+}

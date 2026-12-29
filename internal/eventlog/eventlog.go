@@ -1,3 +1,4 @@
+// Package eventlog keeps the journal of checks, recordings and errors.
 package eventlog
 
 import (

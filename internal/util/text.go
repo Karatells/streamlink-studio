@@ -1,3 +1,4 @@
+// Package util has small helpers without a better place.
 package util
 
 import (

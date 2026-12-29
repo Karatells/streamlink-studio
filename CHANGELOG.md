@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.0
+
+- The program code is split into packages (see *Run from source* in the README). Nothing changes in use: the same settings, files, addresses and installation
+
 ## v1.1.0
 
 A new panel: every screen was redesigned for phones, tablets and computers.

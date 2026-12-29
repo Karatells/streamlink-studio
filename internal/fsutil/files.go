@@ -1,3 +1,5 @@
+// Package fsutil has helpers for files: safe names and paths, unique names,
+// moving, copying and the free space of a disk.
 package fsutil
 
 import (
@@ -9,8 +11,6 @@ import (
 	"strings"
 	"syscall"
 )
-
-// ------------------------------------------------------------ file system helpers
 
 func Exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
