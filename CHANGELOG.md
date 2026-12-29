@@ -1,10 +1,14 @@
 # Changelog
 
-## v1.2.0
+Versions that can be installed are on the [releases page](https://github.com/Karatells/streamlink-studio/releases).
 
-- The program code is split into packages (see *Run from source* in the README). Nothing changes in use: the same settings, files, addresses and installation
+## v1.2.0 (in development)
 
-## v1.1.0
+- New [documentation](https://github.com/Karatells/streamlink-studio/blob/main/docs/Home.md): every feature and setting, installation, building from source and the HTTP API. The README is shorter
+- The project has a license: MIT
+- The program code is split into packages. Nothing changes in use: the same settings, files, addresses and installation
+
+## v1.1.0 (2026-12-29)
 
 A new panel: every screen was redesigned for phones, tablets and computers.
 
@@ -22,7 +26,7 @@ A new panel: every screen was redesigned for phones, tablets and computers.
 - Fixed: an FTP client could run one more command right after FTP was switched off
 - Links to the old pages lead to the new ones. Existing files, folders and settings stay as they are
 
-## v1.0.0
+## v1.0.0 (2026-12-29)
 
 First stable release.
 

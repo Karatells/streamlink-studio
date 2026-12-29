@@ -13,6 +13,9 @@ build:
 run: build
 	STUDIO_DATA=./data ./$(APP)
 
+test:
+	go test ./...
+
 vet:
 	gofmt -l . ; go vet ./...
 
