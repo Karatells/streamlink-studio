@@ -43,6 +43,28 @@ Then open `http://<server address>:8080` and press **Add channel**.
 > behind HTTPS, see [Security and HTTPS](docs/Security-and-HTTPS.md).
 
 <details>
+<summary><b>Docker</b></summary>
+
+One image for x86-64 and ARM64. Change the password in the file before the last command:
+
+```bash
+mkdir streamlink-studio && cd streamlink-studio
+curl -fsSLO https://raw.githubusercontent.com/Karatells/streamlink-studio/main/docker-compose.yml
+nano docker-compose.yml
+docker compose up -d
+```
+
+Update:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+More in [Docker](docs/Docker.md).
+
+</details>
+
+<details>
 <summary><b>Update</b></summary>
 
 Press the button in **Settings → Updates**, or run:
@@ -157,10 +179,11 @@ More in [Build from source](docs/Build-from-Source.md).
 | Start | Use | Run and develop |
 |---|---|---|
 | [Installation](docs/Installation.md) | [Channels](docs/Channels.md) | [Configuration](docs/Configuration.md) |
-| [First steps](docs/First-Steps.md) | [Library](docs/Library.md) | [Security and HTTPS](docs/Security-and-HTTPS.md) |
-| [Accounts and access](docs/Accounts-and-Access.md) | [Videos and clips](docs/Videos-and-Clips.md) | [Updates and backup](docs/Updates-and-Backup.md) |
-| [All settings](docs/Settings.md) | [Telegram bot](docs/Telegram-Bot.md) | [Build from source](docs/Build-from-Source.md) |
-| [Troubleshooting](docs/Troubleshooting.md) | [Storage and cleaning](docs/Storage-and-Cleaning.md) | [HTTP API](docs/HTTP-API.md) |
+| [Docker](docs/Docker.md) | [Library](docs/Library.md) | [Security and HTTPS](docs/Security-and-HTTPS.md) |
+| [First steps](docs/First-Steps.md) | [Videos and clips](docs/Videos-and-Clips.md) | [Updates and backup](docs/Updates-and-Backup.md) |
+| [Accounts and access](docs/Accounts-and-Access.md) | [Telegram bot](docs/Telegram-Bot.md) | [Build from source](docs/Build-from-Source.md) |
+| [All settings](docs/Settings.md) | [Storage and cleaning](docs/Storage-and-Cleaning.md) | [HTTP API](docs/HTTP-API.md) |
+| [Troubleshooting](docs/Troubleshooting.md) | [Notifications](docs/Notifications.md) | [Monitoring](docs/Monitoring.md) |
 
 The full list is on the [documentation home page](docs/Home.md). Notes for AI coding agents are in [AGENTS.md](AGENTS.md).
 
@@ -169,7 +192,6 @@ The full list is on the [documentation home page](docs/Home.md). Notes for AI co
 - Twitch token validation
 - Discord, browser and desktop notifications
 - Upload to Google Drive and S3
-- Docker image
 
 ## License
 

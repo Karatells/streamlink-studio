@@ -8,6 +8,7 @@ watch, cut and sort them.
 ## Getting started
 
 - [Installation](Installation.md): the script, a manual installation, other folders and disks
+- [Docker](Docker.md): the image, updates, folders
 - [First steps](First-Steps.md): from an empty panel to the first recording
 - [Accounts and access](Accounts-and-Access.md): Twitch token, cookies, Patreon, proxy
 - [Troubleshooting](Troubleshooting.md): what to check when something does not work

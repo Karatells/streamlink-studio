@@ -50,8 +50,9 @@ sudo ls -ln "$tmp/data/recordings"
 [ "$(sudo find "$tmp/data/recordings" -maxdepth 1 -type f | wc -l)" = 1 ] || fail "expected exactly one video"
 file=$(sudo find "$tmp/data/recordings" -name '*.mp4' -printf '%f')
 [ "$(sudo stat -c %u:%g "$tmp/data/recordings/$file")" = 1234:1235 ] || fail "wrong owner"
+# 30 frames per second: 0.033 s between frames, 0.067 s if one is lost. The sound may move a joint by up to 0.023 s
 docker exec $id ffprobe -v error -select_streams v -show_entries packet=pts_time -of csv=p=0 "/data/recordings/$file" | tr -d , | sort -n |
-  awk 'NR>1 && $1-p>.05 {print "gap at", p, $1-p; bad=1} {p=$1} END {print NR, "frames,", p, "s"; exit bad || p<20}' || fail "the video has gaps or is too short"
+  awk 'NR>1 && $1-p>.06 {print "gap at", p, $1-p; bad=1} {p=$1} END {print NR, "frames,", p, "s"; exit bad || p<20}' || fail "the video has gaps or is too short"
 
 start=$(date +%s); docker stop -t 60 $id >/dev/null
 [ $(($(date +%s) - start)) -lt 20 ] || fail "stops too slowly"

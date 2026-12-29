@@ -12,6 +12,8 @@ The channel is remembered from the installation. Another one can be chosen in **
 
 ## Updating
 
+In Docker: `docker compose pull && docker compose up -d`, see [Docker](Docker.md#update).
+
 **In the panel.** Open **Settings → Updates** and press **Update**. The panel downloads the new version, compares the checksum, tries to start it, replaces the program and restarts.
 
 **With the script.** It also updates streamlink:

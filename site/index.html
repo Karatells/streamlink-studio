@@ -31,7 +31,7 @@
   <h1>Records the streams you can’t watch live</h1>
   <p class="lead">Add a channel once. Streamlink Studio runs on your own server, starts recording when the stream does, and puts the video into a library you can open from any device.</p>
   <div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash</code></pre><button type="button" data-copy>Copy</button></div>
-  <p class="small">For Linux with systemd, x86-64 or ARM64. Free and open source. The script asks before it installs. <a href="#install">Set a password</a> if others can reach the server.</p>
+  <p class="small">For Linux with systemd, x86-64 or ARM64, or <a href="#install">in Docker</a>. Free and open source. The script asks before it installs. <a href="#install">Set a password</a> if others can reach the server.</p>
   <figure class="shot">
     <img class="on-light" src="images/library-light.jpg" alt="Library with video previews sorted by day and folders on the left" width="2560" height="1600">
     <img class="on-dark" src="images/library.jpg" alt="Library with video previews sorted by day and folders on the left" width="2560" height="1600">
@@ -100,7 +100,8 @@
   <div class="ways">
     <div><h3>With a password</h3><p class="soft">The best choice if others can reach the server. Change the name and the password first.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash -s -- --install --port=8080 --user=admin --password='change-me'</code></pre><button type="button" data-copy>Copy</button></div></div>
     <div><h3>With questions</h3><p class="soft">Install, update or remove. The panel opens without a password, which is fine only in a network you trust.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash</code></pre><button type="button" data-copy>Copy</button></div></div>
-    <div><h3>Update</h3><p class="soft">There is also a button in the settings. Videos and settings stay.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash -s -- --update</code></pre><button type="button" data-copy>Copy</button></div></div>
+    <div><h3>Docker</h3><p class="soft">One image for x86-64 and ARM64. Change the password in the file, then run <code>docker compose up -d</code>. <a href="https://github.com/Karatells/streamlink-studio/wiki/Docker">More about Docker</a></p><div class="cmd"><pre tabindex="0"><code>curl -fsSLO https://raw.githubusercontent.com/Karatells/streamlink-studio/main/docker-compose.yml</code></pre><button type="button" data-copy>Copy</button></div></div>
+    <div><h3>Update</h3><p class="soft">For the script. There is also a button in the settings. Videos and settings stay.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash -s -- --update</code></pre><button type="button" data-copy>Copy</button></div></div>
   </div>
   <p style="margin-top:28px"><a href="https://github.com/Karatells/streamlink-studio/wiki/Installation">All options, other disks and removal</a></p>
 </div></section>
@@ -108,7 +109,7 @@
 <section class="wrap faq">
   <div class="head"><h2>Questions</h2></div>
   <details><summary>Which sites can it record?</summary><p>Those that <a href="https://streamlink.github.io/plugins.html">streamlink supports</a>: Twitch, YouTube, Kick and many others. Patreon livestreams work through a plugin that comes with the panel, you need your own access to the creator. Saving the chat and finding moments work for Twitch only.</p></details>
-  <details><summary>Does it run on Windows or in Docker?</summary><p>The script is for Linux with systemd. There is no Docker image yet, it is on the list of plans.</p></details>
+  <details><summary>Does it run on Windows?</summary><p>Not by itself. The script is for Linux with systemd, the Docker image is for Linux on x86-64 and ARM64.</p></details>
   <details><summary>Is a Raspberry Pi enough?</summary><p>For recording, yes, with a 64-bit system: the stream is saved as it is, without encoding. Compression and frame-exact cutting do encode and take long on a small processor.</p></details>
   <details><summary>Does my data go anywhere?</summary><p>There is no account and no cloud. The panel talks to the sites you record and asks GitHub for new versions, which can be switched off. Telegram and Gotify are used only if you set them up.</p></details>
   <details><summary>May I record any stream?</summary><p>Record only what you are allowed to, and respect the authors and the rules of the site.</p></details>

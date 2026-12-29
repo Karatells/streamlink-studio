@@ -22,10 +22,13 @@ sudo systemctl restart streamlink-studio
 
 A flag wins over its variable. `streamlink-studio -version` prints the version.
 
+In [Docker](Docker.md) set them in `docker-compose.yml`.
+
 For tests and special installations:
 
 | Variable | Meaning |
 |---|---|
+| `STUDIO_DOCKER` | set in our image: the panel does not replace itself |
 | `STUDIO_UPDATE_REPO`, `STUDIO_UPDATE_API` | another repository or GitHub address for updates |
 | `STUDIO_TELEGRAM_API` | address of your own Telegram Bot API server |
 | `STUDIO_TWITCH_IRC` | `host:port` of another chat server, without encryption |

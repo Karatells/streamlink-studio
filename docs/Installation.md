@@ -1,5 +1,7 @@
 # Installation
 
+This page is about the installation script. There is also a [Docker image](Docker.md).
+
 ## What you need
 
 - Linux with systemd

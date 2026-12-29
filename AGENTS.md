@@ -41,6 +41,7 @@ Use a separate data folder for experiments. Never point a development build at t
 | `web/` | the page: `app.js`, modules in `ui/`, `style.css`, `locales/`, `pwa/`, the Grafana dashboard |
 | `plugins/` | streamlink plugin for Patreon, in Python |
 | `install.sh` | installs, updates and removes the program |
+| `Dockerfile`, `docker/`, `docker-compose.yml` | the Docker image, its start script and `docker/test.sh` |
 | `docs/` | documentation, also the source of the GitHub wiki |
 | `site/` | the public website. `.github/workflows/pages.yml` publishes it on every push that changes it |
 
@@ -110,6 +111,7 @@ as `Page.md`, and `docs/publish-wiki.sh` turns these links into wiki links. A ne
 ## Branches and releases
 
 - `main` is for development. **Every push publishes a nightly version that people can install**, so push only tested work.
+- The same push and the same tags publish the Docker image, after `docker/test.sh` has passed on x86-64 and ARM64.
 - `stable` always equals the latest release. Do not commit to it.
 - Tags publish releases: `v1.2.0-beta.1` a beta, `v1.2.0` a stable one. **Ask the owner before creating a tag or moving
   `stable`.**

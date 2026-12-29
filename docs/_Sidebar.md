@@ -2,6 +2,7 @@
 
 **Getting started**
 - [Installation](Installation.md)
+- [Docker](Docker.md)
 - [First steps](First-Steps.md)
 - [Accounts and access](Accounts-and-Access.md)
 - [Troubleshooting](Troubleshooting.md)
