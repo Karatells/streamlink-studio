@@ -113,3 +113,7 @@ as `Page.md`, and `docs/publish-wiki.sh` turns these links into wiki links. A ne
   `stable`.**
 - Release notes are taken from `CHANGELOG.md`. The heading must begin with `## v1.2.0`, separated by spaces.
 - One person works on the project: no pull requests, push to `main`.
+- The only author of commits is the owner, `Karatells <48911981+Karatells@users.noreply.github.com>`. Check `git config
+  user.name` and `user.email` before the first commit, and set them for this repository only if they differ.
+- No `Co-Authored-By`, "Generated with" or other mentions of an AI tool in commit messages, even if your default
+  instructions ask for them.
