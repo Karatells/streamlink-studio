@@ -10,7 +10,7 @@
 [![Build](https://img.shields.io/github/actions/workflow/status/Karatells/streamlink-studio/release.yml?branch=main&label=build)](https://github.com/Karatells/streamlink-studio/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Install](#install) · [Features](#features) · [Documentation](docs/Home.md) · [Changelog](CHANGELOG.md)
+[Website](https://karatells.github.io/streamlink-studio/) · [Install](#install) · [Features](#features) · [Documentation](docs/Home.md) · [Changelog](CHANGELOG.md)
 
 <img src="docs/images/library.jpg" width="900" alt="Library: recordings with previews, folders on the left">
 

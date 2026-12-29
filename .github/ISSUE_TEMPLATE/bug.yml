@@ -1,0 +1,40 @@
+name: Problem
+description: Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Remove tokens, cookies, `session_id` and passwords from everything you paste.** This page is public."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to repeat it
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings → Updates
+      placeholder: v1.1.0
+    validations: { required: true }
+  - type: input
+    id: site
+    attributes:
+      label: Site
+      description: If it is about a recording
+      placeholder: Twitch
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Debian 13, ARM64
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Settings → Log, open the entry with the error
+      render: text

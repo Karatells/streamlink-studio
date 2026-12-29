@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question
+    url: https://github.com/Karatells/streamlink-studio/discussions
+    about: Ask how to do something
+  - name: Troubleshooting
+    url: https://github.com/Karatells/streamlink-studio/wiki/Troubleshooting
+    about: Common problems and what to check first

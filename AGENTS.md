@@ -42,6 +42,7 @@ Use a separate data folder for experiments. Never point a development build at t
 | `plugins/` | streamlink plugin for Patreon, in Python |
 | `install.sh` | installs, updates and removes the program |
 | `docs/` | documentation, also the source of the GitHub wiki |
+| `site/` | the public website. `.github/workflows/pages.yml` publishes it on every push that changes it |
 
 Direction of dependencies: `cmd` → `api` → `telegram`, `ftp`, `update` → `studio` → the rest. `studio` must not import
 `api`. `studio` is large on purpose: its parts share one lock and one state, do not split it further.
@@ -76,6 +77,7 @@ internals to them.
 
 **Look**
 - Icons: [Phosphor](https://phosphoricons.com) only, in `web/ui/icons.js`. No logos of platforms: channels have letters.
+- The website in `site/` copies the themes of the panel and shows the pictures from `docs/images`. Update them together.
 - Colours come from the variables in `web/style.css`. Check a change in a dark and a light theme, on a phone and on a
   wide screen.
 

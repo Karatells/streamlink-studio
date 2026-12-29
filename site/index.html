@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streamlink Studio: records live streams by itself</title>
+<meta name="description" content="A free web panel for your own Linux server. It watches Twitch, YouTube, Kick and Patreon channels, records the streams and keeps them in a library.">
+<!-- %BASE% becomes the address of the site when it is published, see .github/workflows/pages.yml -->
+<link rel="canonical" href="%BASE%/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Streamlink Studio">
+<meta property="og:description" content="A free web panel for your own Linux server. It watches Twitch, YouTube, Kick and Patreon channels, records the streams and keeps them in a library.">
+<meta property="og:url" content="%BASE%/">
+<meta property="og:image" content="%BASE%/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script src="main.js" defer></script>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./"><img src="icon.svg" width="34" height="34" alt="">Streamlink Studio</a>
+  <nav aria-label="Main"><a href="#install">Install</a><a href="https://github.com/Karatells/streamlink-studio/wiki">Docs</a><a href="https://github.com/Karatells/streamlink-studio">GitHub</a></nav>
+</header>
+
+<main>
+<section class="hero wrap">
+  <h1>Records the streams you can’t watch live</h1>
+  <p class="lead">Add a channel once. Streamlink Studio runs on your own server, starts recording when the stream does, and puts the video into a library you can open from any device.</p>
+  <div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash</code></pre><button type="button" data-copy>Copy</button></div>
+  <p class="small">For Linux with systemd, x86-64 or ARM64. Free and open source. The script asks before it installs. <a href="#install">Set a password</a> if others can reach the server.</p>
+  <figure class="shot">
+    <img class="on-light" src="images/library-light.jpg" alt="Library with video previews sorted by day and folders on the left" width="2560" height="1600">
+    <img class="on-dark" src="images/library.jpg" alt="Library with video previews sorted by day and folders on the left" width="2560" height="1600">
+  </figure>
+</section>
+
+<section id="evening">
+  <div class="wrap head">
+    <h2>One evening, while you are busy</h2>
+    <p class="soft">An example with a channel called bob. You do nothing until the last step.</p>
+  </div>
+  <div class="strip" aria-hidden="true"><div class="wrap row"><span class="dot"></span><span class="clock">23:30</span><span class="state">In the library</span><div class="bars"></div></div></div>
+  <ol class="wrap steps">
+    <li class="step" data-at="1200"><time>20:00</time><div class="txt">
+      <h3>Bob goes live, the recording starts</h3>
+      <p class="soft">The panel checks every channel once a minute and picks the quality you asked for. The Twitch chat can be saved next to the video. If a site wants an account, the panel says so and shows where to enter it.</p>
+      <figure class="shot"><img src="images/channels.jpg" alt="Channels page: one channel is being recorded, another needs access to Patreon" width="2560" height="1440" loading="lazy"></figure>
+    </div></li>
+    <li class="step" data-at="1274"><time>21:14</time><div class="txt">
+      <h3>The server restarts, the file goes on</h3>
+      <p class="soft">After an update, a crash or a reboot the recording continues in the same file if the panel is back within five minutes and the stream is still on. Whatever the site still offers of the missed part is fetched again.</p>
+      <div class="file"><div class="name">bob_2026-12-29_20-00-00.mp4</div><div class="bar"></div><div class="mark">restart, still one video</div></div>
+    </div></li>
+    <li class="step" data-at="1360"><time>22:40</time><div class="txt">
+      <h3>The chat goes wild, a moment is found</h3>
+      <p class="soft">The panel looks for places where the chat suddenly came alive. Later you go through them, switch on the good ones and cut them into clips without quality loss.</p>
+      <figure class="shot"><img src="images/moments.jpg" alt="Video page with a list of moments found by the chat" width="2560" height="1600" loading="lazy"></figure>
+    </div></li>
+    <li class="step" data-at="1410"><time>23:30</time><div class="txt">
+      <h3>The stream ends, the video is ready</h3>
+      <p class="soft">It becomes an ordinary MP4 without re-encoding. You watch it in the browser with the chat running alongside, download it, or cut out the part you need.</p>
+      <figure class="shot"><img src="images/video.jpg" alt="Video page: player, chat and chat activity" width="2560" height="1600" loading="lazy"></figure>
+    </div></li>
+    <li class="step"><span class="when">Two weeks later</span><div class="txt">
+      <h3>What you kept stays, the rest makes room</h3>
+      <p class="soft">New recordings are temporary. Turn on cleaning, and old ones go by your rules: by age, total size or free space. Videos you marked with Keep are never deleted by it.</p>
+    </div></li>
+  </ol>
+</section>
+
+<section class="also"><div class="wrap">
+  <div class="head"><h2>Also in the box</h2></div>
+  <dl>
+    <div><dt>Telegram bot</dt><dd>Messages about streams, buttons to record and stop, a dashboard that updates itself.</dd></div>
+    <div><dt>Notifications</dt><dd>In the panel, in Telegram and through your own Gotify server, each event chosen separately.</dd></div>
+    <div><dt>Folders, upload and trash</dt><dd>Sort videos into real folders, add your own files, bring back what was deleted by mistake.</dd></div>
+    <div><dt>FTP and FTPS</dt><dd>Open the kept videos in FileZilla or in a file manager on a phone.</dd></div>
+    <div><dt>Compression and joining</dt><dd>H.264 or H.265 to save space, several parts into one video together with their chats.</dd></div>
+    <div><dt>Monitoring</dt><dd>Health checks, a log that explains errors, Prometheus metrics and a ready Grafana dashboard.</dd></div>
+  </dl>
+</div></section>
+
+<section class="wrap try">
+  <div>
+    <h2>Fits your phone, and your taste</h2>
+    <p class="soft" style="margin-top:14px">Over HTTPS the panel installs as an app. It speaks English, Ukrainian and Russian and has eight themes.</p>
+    <fieldset class="themes"><legend>Try them on this page:</legend>
+      <label data-theme="night"><input type="radio" name="theme" value="night">Night</label><label data-theme="graphite"><input type="radio" name="theme" value="graphite">Graphite</label><label data-theme="forest"><input type="radio" name="theme" value="forest">Forest</label><label data-theme="black"><input type="radio" name="theme" value="black">Black</label><label data-theme="day"><input type="radio" name="theme" value="day">Day</label><label data-theme="paper"><input type="radio" name="theme" value="paper">Paper</label><label data-theme="mint"><input type="radio" name="theme" value="mint">Mint</label><label data-theme="sky"><input type="radio" name="theme" value="sky">Sky</label>
+    </fieldset>
+  </div>
+  <div class="phones"><div class="shot"><img src="images/phone-library.jpg" alt="Library on a phone" width="780" height="1560" loading="lazy"></div><div class="shot"><img src="images/phone-channels.jpg" alt="Channels on a phone" width="780" height="1560" loading="lazy"></div></div>
+</section>
+
+<section class="also" id="install"><div class="wrap">
+  <div class="head"><h2>Install</h2><p class="soft">The script brings streamlink and ffmpeg along and sets up a service. Afterwards the panel is at <code>http://&lt;server address&gt;:8080</code>.</p></div>
+  <div class="ways">
+    <div><h3>With a password</h3><p class="soft">The best choice if others can reach the server. Change the name and the password first.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash -s -- --install --port=8080 --user=admin --password='change-me'</code></pre><button type="button" data-copy>Copy</button></div></div>
+    <div><h3>With questions</h3><p class="soft">Install, update or remove. The panel opens without a password, which is fine only in a network you trust.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash</code></pre><button type="button" data-copy>Copy</button></div></div>
+    <div><h3>Update</h3><p class="soft">There is also a button in the settings. Videos and settings stay.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash -s -- --update</code></pre><button type="button" data-copy>Copy</button></div></div>
+  </div>
+  <p style="margin-top:28px"><a href="https://github.com/Karatells/streamlink-studio/wiki/Installation">All options, other disks and removal</a></p>
+</div></section>
+
+<section class="wrap faq">
+  <div class="head"><h2>Questions</h2></div>
+  <details><summary>Which sites can it record?</summary><p>Those that <a href="https://streamlink.github.io/plugins.html">streamlink supports</a>: Twitch, YouTube, Kick and many others. Patreon livestreams work through a plugin that comes with the panel, you need your own access to the creator. Saving the chat and finding moments work for Twitch only.</p></details>
+  <details><summary>Does it run on Windows or in Docker?</summary><p>The script is for Linux with systemd. There is no Docker image yet, it is on the list of plans.</p></details>
+  <details><summary>Is a Raspberry Pi enough?</summary><p>For recording, yes, with a 64-bit system: the stream is saved as it is, without encoding. Compression and frame-exact cutting do encode and take long on a small processor.</p></details>
+  <details><summary>Does my data go anywhere?</summary><p>There is no account and no cloud. The panel talks to the sites you record and asks GitHub for new versions, which can be switched off. Telegram and Gotify are used only if you set them up.</p></details>
+  <details><summary>May I record any stream?</summary><p>Record only what you are allowed to, and respect the authors and the rules of the site.</p></details>
+</section>
+</main>
+
+<footer><div class="wrap"><p>Open source under the <a href="https://github.com/Karatells/streamlink-studio/blob/main/LICENSE">MIT license</a>. Not affiliated with the sites it records.</p><a href="https://github.com/Karatells/streamlink-studio/releases">Releases</a><a href="https://github.com/Karatells/streamlink-studio/discussions">Ask a question</a><a href="https://github.com/Karatells/streamlink-studio/issues">Report a problem</a></div></footer>
+</body>
+</html>

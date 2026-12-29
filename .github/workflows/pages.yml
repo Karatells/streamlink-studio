@@ -1,0 +1,37 @@
+# Publishes the folder "site" to GitHub Pages.
+name: site
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/images/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pages
+        uses: actions/configure-pages@v5
+      # the pictures are shared with the documentation; the address follows a custom domain by itself
+      - run: |
+          cp -r docs/images site/images
+          sed -i "s|%BASE%|${BASE%/}|g" site/index.html
+        env: { BASE: "${{ steps.pages.outputs.base_url }}" }
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4
