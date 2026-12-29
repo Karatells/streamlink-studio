@@ -133,6 +133,7 @@
   "upd_manual_restart": "Updated. Restart the program to run the new version.",
   "upd_error": "Update failed",
   "upd_cannot_title": "One-click update is unavailable.",
+  "upd_reason_docker": "The program runs in Docker, a new version is a new image. Another channel is another image tag: latest, beta or nightly.",
   "upd_reason_dev_build": "This is a development build.",
   "upd_reason_not_writable": "The program has no write access to its own folder (older install).",
   "upd_reason_unsupported_platform": "This platform is not supported.",

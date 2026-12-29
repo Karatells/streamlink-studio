@@ -1,0 +1,121 @@
+# Builds the image for x86-64 and ARM64, each on its own machine, tests it there and publishes both under one name.
+name: docker
+
+on:
+  push:
+    branches: [main]      # -> nightly
+    tags: ["v*"]          # v1.2.3 -> latest, beta, 1.2.3, 1.2; v1.2.3-beta.1 -> beta, 1.2.3-beta.1
+  schedule:
+    - cron: "17 3 * * 1"  # the latest release again, with fresh streamlink and ffmpeg
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.ref }}-${{ github.event_name }}
+
+env:
+  IMAGE: ghcr.io/karatells/streamlink-studio
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.plan.outputs.ref }}
+      version: ${{ steps.plan.outputs.version }}
+      tags: ${{ steps.plan.outputs.tags }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: plan
+        env: { EVENT: "${{ github.event_name }}" }
+        run: |
+          ref=$GITHUB_SHA name=$GITHUB_REF_NAME
+          if [ "$EVENT" = schedule ]; then
+            name=$(git tag -l 'v*' | grep -v -- - | sort -V | tail -1)
+            ref=$(git rev-list -n1 "$name")
+            git cat-file -e "$ref:Dockerfile" 2>/dev/null || { echo "$name has no image"; exit 0; }
+          fi
+          v=${name#v}
+          case $name in
+            v*-*) tags="$v beta" ;;
+            v*) tags="$v ${v%.*} latest beta" ;;
+            *) name="$name-${ref::7}" tags=nightly ;;
+          esac
+          # a weekly rebuild must not take "beta" away from a newer beta
+          if [ "$EVENT" = schedule ]; then tags=${tags% beta}; fi
+          printf '%s\n' "ref=$ref" "version=$name" "tags=$tags" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.ref != ''
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ needs.plan.outputs.ref }}" }
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          build-args: |
+            VERSION=${{ needs.plan.outputs.version }}
+            COMMIT=${{ needs.plan.outputs.ref }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/Karatells/streamlink-studio
+            org.opencontainers.image.description=Records live streams by itself and keeps them in a library
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.version=${{ needs.plan.outputs.version }}
+            org.opencontainers.image.revision=${{ needs.plan.outputs.ref }}
+          load: true
+          tags: studio:test
+      - name: Test
+        run: docker/test.sh studio:test && docker image ls studio:test
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ github.token }}" }
+      - name: Push
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          build-args: |
+            VERSION=${{ needs.plan.outputs.version }}
+            COMMIT=${{ needs.plan.outputs.ref }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/Karatells/streamlink-studio
+            org.opencontainers.image.description=Records live streams by itself and keeps them in a library
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.version=${{ needs.plan.outputs.version }}
+            org.opencontainers.image.revision=${{ needs.plan.outputs.ref }}
+          provenance: false
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - run: mkdir digests && touch "digests/${DIGEST#sha256:}"
+        env: { DIGEST: "${{ steps.push.outputs.digest }}" }
+      - uses: actions/upload-artifact@v4
+        with: { name: "digest-${{ matrix.arch }}", path: digests, retention-days: 1 }
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: digests, pattern: "digest-*", merge-multiple: true }
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ github.token }}" }
+      - env: { TAGS: "${{ needs.plan.outputs.tags }}" }
+        run: |
+          args=(); for t in $TAGS; do args+=(-t "$IMAGE:$t"); done
+          for d in digests/*; do args+=("$IMAGE@sha256:$(basename "$d")"); done
+          docker buildx imagetools create "${args[@]}"
+          docker buildx imagetools inspect "$IMAGE:${TAGS%% *}"

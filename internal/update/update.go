@@ -446,9 +446,24 @@ func (u *Updater) exePath() (string, error) {
 
 func assetName() string { return fmt.Sprintf("%s_linux_%s.tar.gz", binaryName, runtime.GOARCH) }
 
+// inDocker is set by our image: there a new version is a new image, and a replaced
+// binary would be lost together with the container.
+func inDocker() bool { return os.Getenv("STUDIO_DOCKER") != "" }
+
+// command updates the program when the button cannot.
+func command(channel string) string {
+	if inDocker() {
+		return "docker compose pull && docker compose up -d"
+	}
+	return fmt.Sprintf("curl -fsSL https://raw.githubusercontent.com/%s/main/install.sh | sudo bash -s -- --update --channel=%s", defaultRepo, channel)
+}
+
 // canUpdate reports whether a one-click update is possible and, if not, why
 // (a code the UI translates).
 func (u *Updater) canUpdate() (bool, string) {
+	if inDocker() {
+		return false, "docker"
+	}
 	if u.exe == "" && runtime.GOOS != "linux" {
 		return false, "unsupported_platform"
 	}
@@ -760,8 +775,7 @@ func (u *Updater) Status() map[string]any {
 		"can_update": can,
 		"reason":     reason,
 		"apply":      apply,
-		"command": fmt.Sprintf("curl -fsSL https://raw.githubusercontent.com/%s/main/install.sh | sudo bash -s -- --update --channel=%s",
-			defaultRepo, ch),
+		"command":    command(ch),
 	}
 	if have {
 		st["check"] = check

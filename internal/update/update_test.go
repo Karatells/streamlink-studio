@@ -267,3 +267,26 @@ func TestDownloadAllowList(t *testing.T) {
 		t.Fatal("allow list")
 	}
 }
+
+// In our Docker image the panel must not replace its own binary.
+func TestDockerIsUpdatedByImage(t *testing.T) {
+	f := newFakeGitHub(t, "#!/bin/sh\necho streamlink-studio v0.2.0\n")
+	f.releases["stable"] = f.rel("v0.2.0", false, "main")
+	u, exe := newTestUpdater(t, f)
+	setVersion(t, "v0.1.0", "")
+	t.Setenv("STUDIO_DOCKER", "1")
+	u.Check(context.Background(), true)
+	st := u.Status()
+	if st["can_update"] != false || st["reason"] != "docker" || !strings.HasPrefix(st["command"].(string), "docker compose pull") {
+		t.Fatalf("status %v %v %v", st["can_update"], st["reason"], st["command"])
+	}
+	if !u.Available() {
+		t.Fatal("a new version must still be announced")
+	}
+	if err := u.Apply(); err == nil {
+		t.Fatal("update started")
+	}
+	if b, _ := os.ReadFile(exe); !strings.Contains(string(b), "old") {
+		t.Fatal("binary replaced")
+	}
+}

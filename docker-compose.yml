@@ -1,0 +1,20 @@
+# docker compose up -d
+services:
+  streamlink-studio:
+    image: ghcr.io/karatells/streamlink-studio:nightly
+    container_name: streamlink-studio
+    restart: unless-stopped
+    stop_grace_period: 1m # time to finish recordings
+    ports:
+      - "8080:8080"
+      # FTP access, if you turn it on in the settings (data ports there: 50000-50100)
+      # - "2121:2121"
+      # - "50000-50100:50000-50100"
+    environment:
+      STUDIO_USER: admin
+      STUDIO_PASS: change-me # change it
+      TZ: Etc/UTC # for example Europe/Kyiv
+      PUID: 1000 # owner of the files, see the command "id"
+      PGID: 1000
+    volumes:
+      - ./data:/data

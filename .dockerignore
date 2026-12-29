@@ -1,0 +1,7 @@
+*
+!go.mod
+!cmd
+!internal
+!plugins
+!web
+!docker/entrypoint.sh
