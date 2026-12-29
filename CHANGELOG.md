@@ -2,9 +2,10 @@
 
 Versions that can be installed are on the [releases page](https://github.com/Karatells/streamlink-studio/releases).
 
-## v1.2.0 (in development)
+## v1.2.0 (2026-12-29)
 
 - **Docker image** for x86-64 and ARM64: `ghcr.io/karatells/streamlink-studio`, also on Docker Hub. In Docker the panel shows the command to update instead of the button
+- New [website](https://karatells.github.io/streamlink-studio/)
 - New [documentation](https://github.com/Karatells/streamlink-studio/blob/main/docs/Home.md): every feature and setting, installation, building from source and the HTTP API. The README is shorter
 - The project has a license: MIT
 - The program code is split into packages. Nothing changes in use: the same settings, files, addresses and installation

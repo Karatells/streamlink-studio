@@ -1,7 +1,7 @@
 # docker compose up -d
 services:
   streamlink-studio:
-    image: ghcr.io/karatells/streamlink-studio:nightly
+    image: ghcr.io/karatells/streamlink-studio:latest
     container_name: streamlink-studio
     restart: unless-stopped
     stop_grace_period: 1m # time to finish recordings

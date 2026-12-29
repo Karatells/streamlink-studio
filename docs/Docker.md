@@ -2,9 +2,6 @@
 
 One image for x86-64 and ARM64, Docker chooses the right one by itself. The panel, streamlink and ffmpeg are inside.
 
-> [!NOTE]
-> The tag `latest` appears with version 1.2.0. Until then use `nightly`, as in the examples.
-
 The image is published in two places, with the same content and the same tags:
 
 - `ghcr.io/karatells/streamlink-studio`, used in the examples
@@ -30,7 +27,7 @@ The panel is at `http://<server address>:8080`. Videos and settings are in the f
 ## Without Compose
 
 ```bash
-docker run -d --name streamlink-studio --restart unless-stopped --stop-timeout 60 -p 8080:8080 -v "$PWD/data:/data" -e STUDIO_USER=admin -e STUDIO_PASS='change-me' -e TZ=Etc/UTC ghcr.io/karatells/streamlink-studio:nightly
+docker run -d --name streamlink-studio --restart unless-stopped --stop-timeout 60 -p 8080:8080 -v "$PWD/data:/data" -e STUDIO_USER=admin -e STUDIO_PASS='change-me' -e TZ=Etc/UTC ghcr.io/karatells/streamlink-studio:latest
 ```
 
 ## Settings of the container
