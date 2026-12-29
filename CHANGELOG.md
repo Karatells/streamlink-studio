@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.1.0 (not released yet)
+## v1.1.0
 
 A new panel: every screen was redesigned for phones, tablets and computers.
 
