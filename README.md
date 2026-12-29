@@ -130,6 +130,13 @@ when the recording starts:
 Copy `web/locales/en.json` to `web/locales/es.json`, translate it, and register it in
 `web/languages.config.js`. Missing keys fall back to English.
 
+## Branches and releases
+
+* `main` – all development. Every push builds the `nightly` pre-release.
+* Tag `vX.Y.Z-beta.N` on `main` – published to the *beta* channel.
+* Tag `vX.Y.Z` – published to the *stable* channel. Afterwards the `stable` branch is moved to that tag, so it always holds the latest release.
+* Urgent fixes of a release are made on `stable`, tagged there with the next patch version and merged back into `main`.
+
 ## API (used by the UI)
 
 `GET /api/state` · `GET /api/library` · `POST /api/library/{delete|rename}` · `GET /api/trash` · `POST /api/trash/{restore|delete}` · `GET /api/activity` · `GET /api/stats` · `GET|DELETE /api/notifications` · `POST /api/notifications/read` · `GET /metrics` · `GET /api/health` · `GET|DELETE /api/events` · `POST /api/recordings/compress` · `GET /api/telegram` · `POST /api/telegram/test` · `GET /api/gotify` · `POST /api/gotify/test` · `GET /icons/{file}` · `GET|PUT /api/settings` · `POST /api/channels` · `PUT|DELETE /api/channels/{id}` ·
