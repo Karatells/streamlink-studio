@@ -164,6 +164,13 @@ More in [Build from source](docs/Build-from-Source.md).
 
 The full list is on the [documentation home page](docs/Home.md). Notes for AI coding agents are in [AGENTS.md](AGENTS.md).
 
+## Roadmap
+
+- Twitch token validation
+- Discord, browser and desktop notifications
+- Upload to Google Drive and S3
+- Docker image
+
 ## License
 
 [MIT](LICENSE). The icons are [Phosphor Icons](https://phosphoricons.com), also [MIT](web/ui/icons.LICENSE.txt).
