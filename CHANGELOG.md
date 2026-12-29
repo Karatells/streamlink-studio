@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.1.0 (not released yet)
+
+A new panel: every screen was redesigned for phones, tablets and computers.
+
+- **Library** replaces *Recordings* and *Saved*: all videos in one place, large previews, folders on the left. Recordings are temporary until you press *Keep*
+- **Trash**: deleting asks "to the trash or forever"; the trash keeps videos for 3 days (adjustable) and deletion can be undone
+- **Video page**: player, chat that follows the video, chat activity on the timeline, moments and cutting together
+- **Channels**: what is recording now, what needs attention and why, with the button that fixes it
+- **Activity**: processing and events on one page, with progress and time left
+- **Settings**: 9 sections instead of 11 tabs, one bar for unsaved changes, one table for all notifications
+- A separate Patreon `session_id` can be set for a channel
+- Any video can be renamed
+- Links to the old pages lead to the new ones. Existing files, folders and settings stay as they are
+
 ## v1.0.0
 
 First stable release.
