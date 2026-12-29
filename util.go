@@ -291,6 +291,19 @@ type httpError struct {
 func (e *httpError) Error() string { return e.msg }
 func errBad(msg string) error      { return &httpError{400, msg} }
 
+// writeFileAtomic replaces a file in one step: a crash leaves the old or the new one.
+func writeFileAtomic(path string, b []byte) error {
+	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".part")
+	err := os.WriteFile(tmp, b, 0o640)
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
 func orDefault(v, def string) string {
 	if v == "" {
 		return def

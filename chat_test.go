@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -46,10 +47,20 @@ func TestParseIRCAndMessages(t *testing.T) {
 	}
 }
 
+func writeSRT(t *testing.T, w io.Writer, msgs []ChatMsg) {
+	t.Helper()
+	var s srtWriter
+	for _, m := range msgs {
+		if err := s.add(w, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestSRT(t *testing.T) {
 	msgs := []ChatMsg{{Offset: 1, Name: "a", Text: "hi"}, {Offset: 2.5, Name: "b", Text: "yo"}, {Offset: 30, Name: "c", Text: "later"}}
 	var b strings.Builder
-	writeSRT(&b, msgs)
+	writeSRT(t, &b, msgs)
 	out := b.String()
 	if !strings.Contains(out, "1\n00:00:01,000 --> 00:00:07,000\na: hi\n\n") ||
 		!strings.Contains(out, "2\n00:00:02,500 --> 00:00:08,500\na: hi\nb: yo\n\n") ||

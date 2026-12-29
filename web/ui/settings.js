@@ -60,11 +60,11 @@ const PAGES = {
   recording(el, alive, draw) {
     const s = settings, fm = s.chat_formats || ['txt'];
     el.innerHTML = card(['tv', t('r_new')], pair(qualityField(t('ch_quality'), 'q', s.default_quality, t('ch_quality_hint')), field(t('ch_interval'), 'iv', s.default_interval, { type: 'number', attrs: 'min="15" inputmode="numeric"', hint: t('r_interval_hint') })),
-      field(t('ch_template'), 'tpl', s.default_template, { hint: t('ch_template_hint') }), toggle(t('r_remux'), 'id="remux"', s.remux_after, t('r_remux_hint')))
+      field(t('ch_template'), 'tpl', s.default_template, { hint: t('ch_template_hint') }), toggle(t('r_remux'), 'id="remux"', s.remux_after, t('r_remux_hint')), field(t('r_resume'), 'res', s.resume_minutes, { type: 'number', attrs: 'min="0" max="60" inputmode="numeric"', hint: t('r_resume_hint') }))
       + card(['chat', t('r_chat')], toggle(t('r_chat_all'), 'id="chat"', s.chat_all, t('r_chat_hint')), `<div class="pair three">${['txt', 'jsonl', 'srt'].map((x) => toggle(t('fmt_' + x), `id="f-${x}"`, fm.includes(x), t(`fmt_${x}_h`))).join('')}</div>`)
       + card(['zip', t('r_cmp')], pair(select(t('cmp_codec'), 'cc', codecs(), s.compress_codec), select(t('cmp_level'), 'cl', levels(), s.compress_level), select(t('cmp_height'), 'ch', heights(), s.compress_height), field(t('r_cmp_auto'), 'cd', s.compress_auto_days || 0, { type: 'number', attrs: 'min="0" max="3650" inputmode="numeric"', hint: t('r_cmp_auto_hint') })));
     wireQuality(el);
-    saveBar(el, () => saveSettings({ default_quality: v('q'), default_interval: int('iv', 60), default_template: v('tpl'), remux_after: on('remux'), chat_all: on('chat'), chat_formats: ['txt', 'jsonl', 'srt'].filter((x) => on('f-' + x)),
+    saveBar(el, () => saveSettings({ default_quality: v('q'), default_interval: int('iv', 60), default_template: v('tpl'), remux_after: on('remux'), resume_minutes: int('res', 5), chat_all: on('chat'), chat_formats: ['txt', 'jsonl', 'srt'].filter((x) => on('f-' + x)),
       compress_codec: v('cc'), compress_level: v('cl'), compress_height: int('ch'), compress_auto_days: int('cd') }), draw);
   },
 
@@ -259,7 +259,7 @@ async function updatesPage(el, alive) {
     $('#u-auto').onchange = guard(async (e) => { await saveSettings({ update_auto: e.target.checked }); toast(t('saved')); });
     if ($('#u-go')) $('#u-go').onclick = guard(async () => {
       const n = state.active?.length || 0;
-      if (!await ask(t('upd_apply_q', { version: last.tag }), t('upd_apply_text') + (n ? ' ' + t('upd_apply_recordings', { count: n }) : ''), t('upd_apply'), false)) return;
+      if (!await ask(t('upd_apply_q', { version: last.tag }), t('upd_apply_text') + (n ? ' ' + t(settings.resume_minutes ? 'upd_apply_resume' : 'upd_apply_recordings', { count: n }) : ''), t('upd_apply'), false)) return;
       st = await api('POST', '/update/apply'); draw(); alive.later(watch, 800);
     });
   };

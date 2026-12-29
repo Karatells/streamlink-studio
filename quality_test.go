@@ -70,3 +70,10 @@ func TestParseStreams(t *testing.T) {
 		t.Errorf("unexpected parse: %+v", got)
 	}
 }
+
+func TestExtremeStream(t *testing.T) {
+	names := []string{"audio_only", "720p60", "1080p_alt", "720p", "160p"}
+	if b, w := extremeStream(names, true), extremeStream(names, false); b != "720p60" || w != "160p" || extremeStream(nil, true) != "" {
+		t.Fatal(b, w)
+	}
+}

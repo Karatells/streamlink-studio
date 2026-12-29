@@ -122,20 +122,29 @@ func (m *Manager) probeDuration(path string) float64 {
 // runFFmpeg runs ffmpeg synchronously, updating the job's progress.
 // expect is the expected output duration in seconds (0 = probe probeInput).
 func (m *Manager) runFFmpeg(j *Job, args []string, probeInput string, expect float64) error {
+	return m.runFFmpegWith(j, args, probeInput, expect, nil, func() error { return nil })
+}
+
+// runFFmpegWith also passes open files (pipe:3 and up) and asks after, which
+// always runs, whether everything around ffmpeg went well too.
+func (m *Manager) runFFmpegWith(j *Job, args []string, probeInput string, expect float64, files []*os.File, after func() error) error {
 	if expect <= 0 {
 		expect = m.probeDuration(probeInput)
 	}
 	full := append([]string{"-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"}, args...)
 	cmd := exec.Command(m.ffmpegBin(), full...)
+	cmd.ExtraFiles = files
 	tail := &tailBuf{}
 	cmd.Stderr = tail
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = after()
 		m.setJob(j, func(j *Job) { j.Status, j.Error = "error", err.Error() })
 		m.jobEvent(j, "job_failed")
 		return err
 	}
 	if err := cmd.Start(); err != nil {
+		_ = after()
 		m.setJob(j, func(j *Job) { j.Status, j.Error = "error", err.Error() })
 		m.jobEvent(j, "job_failed")
 		return err
@@ -155,10 +164,13 @@ func (m *Manager) runFFmpeg(j *Job, args []string, probeInput string, expect flo
 			}
 		}
 	}
-	if err := cmd.Wait(); err != nil {
-		msg := lastLine(tail.String())
-		if msg == "" {
-			msg = err.Error()
+	err = cmd.Wait()
+	if aerr := after(); err != nil || aerr != nil {
+		msg := ""
+		if err != nil {
+			msg = orDefault(lastLine(tail.String()), err.Error())
+		} else {
+			msg = aerr.Error()
 		}
 		_ = os.Remove(args[len(args)-1]) // partial output
 		m.setJob(j, func(j *Job) { j.Status, j.Error = "error", msg })

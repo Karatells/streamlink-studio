@@ -210,3 +210,19 @@ func containsSpecial(tokens []string) bool {
 	}
 	return false
 }
+
+// extremeStream names the largest (or smallest) picture on offer: what streamlink
+// means by "best" and "worst". "" = unknown.
+func extremeStream(available []string, best bool) string {
+	res := ""
+	var cur streamInfo
+	for _, s := range parseStreams(available) {
+		if s.Alt {
+			continue
+		}
+		if more := s.Height > cur.Height || s.Height == cur.Height && s.FPS > cur.FPS; res == "" || more == best {
+			res, cur = s.Name, s
+		}
+	}
+	return res
+}

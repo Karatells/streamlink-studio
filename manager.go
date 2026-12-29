@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,6 +46,8 @@ type Rec struct {
 	done      chan struct{}
 	stopped   bool
 	chat      *chatRecorder
+	act       activeRec // what is remembered for the next start
+	resumed   bool      // continues a recording of the previous run
 }
 
 type Runtime struct {
@@ -52,9 +55,11 @@ type Runtime struct {
 	Error     string
 	LastCheck time.Time
 	Title     string
+	StreamID  string   // the site's own id of the stream, "" = unknown
 	Streams   []string // stream names offered at the last successful live check
 	StreamsAt time.Time
 	checking  bool
+	starting  bool // a recording is being started right now
 	suppress  bool // manually stopped: do not auto-restart until the stream goes offline
 	seen      bool // at least one check finished (no "live" notification for streams that were already running at startup)
 	wasLive   bool
@@ -66,6 +71,7 @@ type CheckResult struct {
 	Plugin    string   `json:"plugin"`
 	Streams   []string `json:"streams"`
 	Title     string   `json:"title"`
+	StreamID  string   `json:"stream_id,omitempty"`
 	Error     string   `json:"error"`
 	AuthError bool     `json:"auth_error"`
 	Requested string   `json:"requested,omitempty"` // quality setting of the channel
@@ -90,11 +96,18 @@ type Manager struct {
 	lastTick  atomic.Int64 // unix nanos of the last poller tick (health)
 	wg        sync.WaitGroup
 	ctx       context.Context
+
+	active     *activeStore
+	waiting    map[string]*activeRec // recordings of the previous run that may be continued, by channel
+	unfinished []activeRec           // recordings of the previous run that only need processing
+	quit       chan struct{}         // closed when the panel is shutting down
+	quitOnce   sync.Once
 }
 
 func NewManager(cfg Config, st *Store) *Manager {
 	ms := openMeta(filepath.Join(cfg.DataDir, "recordings.json"))
-	m := &Manager{cfg: cfg, st: st, rt: map[string]*Runtime{}, meta: ms, thumbs: newThumbCache()}
+	m := &Manager{cfg: cfg, st: st, rt: map[string]*Runtime{}, meta: ms, thumbs: newThumbCache(),
+		active: openActive(filepath.Join(cfg.DataDir, "active.json")), waiting: map[string]*activeRec{}, quit: make(chan struct{})}
 	if cfg.SavedDir != "" {
 		_ = ensureDir(cfg.SavedDir)
 		m.MigrateSaved(filepath.Join(cfg.DataDir, "saved.json"))
@@ -115,6 +128,7 @@ func NewManager(cfg Config, st *Store) *Manager {
 	}
 	m.cnt = NewCounters()
 	m.gotify = NewGotify(st.Settings)
+	m.loadActive()
 	m.notes.sink = func(n Notification) {
 		m.cnt.Inc("streamlink_studio_notifications_total", "type", n.Type)
 		m.gotify.Enqueue(n)
@@ -185,6 +199,7 @@ func (m *Manager) Run(ctx context.Context) {
 }
 
 func (m *Manager) tick(ctx context.Context, sem chan struct{}) {
+	m.finishLeftovers()
 	def := m.st.Settings().DefaultInterval
 	for _, ch := range m.st.Channels() {
 		iv := ch.CheckInterval
@@ -195,6 +210,9 @@ func (m *Manager) tick(ctx context.Context, sem chan struct{}) {
 			iv = 15
 		}
 		m.mu.Lock()
+		if m.waiting[ch.ID] != nil {
+			iv = int(resumeCheckEvery / time.Second)
+		}
 		rt := m.rtLocked(ch.ID)
 		skip := rt.rec != nil || rt.checking ||
 			(!rt.LastCheck.IsZero() && time.Since(rt.LastCheck) < time.Duration(iv)*time.Second)
@@ -248,6 +266,20 @@ func (m *Manager) applyCheck(ch Channel, res CheckResult) {
 		m.mu.Unlock()
 		return
 	}
+	var over *activeRec // a recording of the previous run that cannot be continued
+	why := ""
+	if a := m.waiting[ch.ID]; a != nil && (res.Live || res.Error == "") {
+		switch {
+		case !res.Live:
+			over, why = a, "the stream has ended"
+		case !ch.AutoRecord && !sameStream(a.StreamID, res.StreamID):
+			over, why = a, "this is another stream"
+		}
+		if over != nil {
+			delete(m.waiting, ch.ID)
+		}
+	}
+	defer m.finishWaiting(over, why)
 	var after func() // notifications are sent after the lock is released
 	platform := ch.Plugin
 	if platform == "" {
@@ -262,10 +294,10 @@ func (m *Manager) applyCheck(ch Channel, res CheckResult) {
 	}
 	switch {
 	case res.Live:
-		rt.Title = res.Title
+		rt.Title, rt.StreamID = res.Title, res.StreamID
 		rt.Streams, rt.StreamsAt = res.Streams, time.Now()
 		rt.Status = StatusLive
-		start := ch.AutoRecord && !rt.suppress
+		start := (ch.AutoRecord || m.waiting[ch.ID] != nil) && !rt.suppress
 		if rt.seen && !rt.wasLive {
 			after = evt("stream_live", map[string]string{"title": res.Title, "recording": boolStr(start)}, "")
 		}
@@ -502,6 +534,7 @@ func (m *Manager) check(ctx context.Context, ch Channel) CheckResult {
 		Metadata struct {
 			Title  string `json:"title"`
 			Author string `json:"author"`
+			ID     any    `json:"id"`
 		} `json:"metadata"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &j); err != nil {
@@ -516,6 +549,9 @@ func (m *Manager) check(ctx context.Context, ch Channel) CheckResult {
 		return CheckResult{Error: msg, AuthError: looksLikeAuthError(msg)}
 	}
 	res := CheckResult{Plugin: j.Plugin, Title: j.Metadata.Title}
+	if j.Metadata.ID != nil {
+		res.StreamID = fmt.Sprint(j.Metadata.ID)
+	}
 	for name := range j.Streams {
 		switch name {
 		case "best", "worst", "best-unfiltered", "worst-unfiltered":
@@ -559,13 +595,23 @@ func (m *Manager) StartRecording(id string) error {
 	}
 	m.mu.Lock()
 	rt := m.rtLocked(id)
-	if rt.rec != nil {
+	if rt.rec != nil || rt.starting {
 		m.mu.Unlock()
 		return &httpError{409, "already recording"}
 	}
+	if m.quitting() {
+		m.mu.Unlock()
+		return &httpError{503, "the panel is restarting"}
+	}
+	rt.starting = true
+	defer func() {
+		m.mu.Lock()
+		rt.starting = false
+		m.mu.Unlock()
+	}()
 	rt.suppress = false
 	rt.seen, rt.wasLive = true, true
-	title := rt.Title
+	title, streamID := rt.Title, rt.StreamID
 	streams, streamsAt := rt.Streams, rt.StreamsAt
 	m.mu.Unlock()
 
@@ -574,7 +620,7 @@ func (m *Manager) StartRecording(id string) error {
 	if len(streams) == 0 || time.Since(streamsAt) > 2*time.Minute {
 		cctx, ccancel := context.WithTimeout(context.Background(), 45*time.Second)
 		if res := m.check(cctx, ch); res.Live {
-			streams = res.Streams
+			streams, streamID = res.Streams, res.StreamID
 			if res.Title != "" {
 				title = res.Title
 			}
@@ -589,26 +635,87 @@ func (m *Manager) StartRecording(id string) error {
 	if err := ensureDir(m.cfg.RecDir); err != nil {
 		return err
 	}
-	tpl := ch.FilenameTemplate
-	if tpl == "" {
-		tpl = m.st.Settings().DefaultTemplate
-	}
-	final, err := reserveName(m.cfg.RecDir, expandTemplate(tpl, ch, title, time.Now()), ".ts")
-	if err != nil {
-		return err
-	}
-	tmp := strings.TrimSuffix(final, filepath.Ext(final)) + ".ts"
 	quality := choice.Name
 	if quality == "" {
 		quality = spec
 	}
+	plugin := ch.Plugin
+	if plugin == "" {
+		plugin = detectPlatform(ch.URL)
+	}
+
+	stream := choice.Name // "best" may be another picture size than before
+	if stream == "best" || stream == "worst" {
+		stream = extremeStream(streams, stream == "best")
+	}
+
+	// The recording of the previous run goes on in the same file.
+	old := m.takeWaiting(id)
+	if old != nil {
+		why := ""
+		switch {
+		case !sameStream(old.StreamID, streamID):
+			why = "this is another stream"
+		case old.Meta.Quality != quality || !sameStream(old.Stream, stream):
+			why = fmt.Sprintf("the quality is different now (%s, was %s)", orDefault(stream, quality), orDefault(old.Stream, old.Meta.Quality))
+		case !m.inTime(old):
+			why = "too much time has passed since the restart"
+		}
+		if why != "" {
+			m.finishWaiting(old, why)
+			old = nil
+		}
+	}
+	var act activeRec
+	var out *os.File
+	var gap time.Duration
+	discard := func() { // nothing was started
+		if old == nil {
+			_ = os.Remove(filepath.Join(m.cfg.RecDir, act.Tmp))
+			return
+		}
+		out.Close()
+		m.mu.Lock()
+		m.waiting[id] = old
+		m.mu.Unlock()
+	}
+	if old != nil {
+		act = *old
+		gap = max(time.Since(m.lastWrite(old)), 0)
+		f, err := os.OpenFile(filepath.Join(m.cfg.RecDir, act.Tmp), os.O_APPEND|os.O_WRONLY, 0o640)
+		if err != nil {
+			m.finishWaiting(old, err.Error())
+			return err
+		}
+		out = f
+	} else {
+		tpl := ch.FilenameTemplate
+		if tpl == "" {
+			tpl = m.st.Settings().DefaultTemplate
+		}
+		final, err := reserveName(m.cfg.RecDir, expandTemplate(tpl, ch, title, time.Now()), ".ts")
+		if err != nil {
+			return err
+		}
+		act = activeRec{ID: ch.ID, URL: ch.URL, Stream: stream, Final: final, Tmp: strings.TrimSuffix(final, filepath.Ext(final)) + ".ts",
+			Meta: RecMeta{ChannelID: ch.ID, Streamer: streamerName(ch), Platform: plugin, Title: title, Quality: quality}}
+	}
+	act.Channel = ch
+	if streamID != "" {
+		act.StreamID = streamID
+	}
+	tmp, final := act.Tmp, act.Final
 
 	args, cleanup, err := m.buildArgs(ch)
 	if err != nil {
-		_ = os.Remove(filepath.Join(m.cfg.RecDir, tmp))
+		discard()
 		return err
 	}
-	args = append(args, "--force", "-o", filepath.Join(m.cfg.RecDir, tmp), ch.URL, choice.Arg)
+	if old != nil {
+		args = append(append(args, catchUp(ch, plugin, gap)...), "--stdout", ch.URL, choice.Arg)
+	} else {
+		args = append(args, "--force", "-o", filepath.Join(m.cfg.RecDir, tmp), ch.URL, choice.Arg)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, m.streamlinkBin(), args...)
@@ -616,24 +723,36 @@ func (m *Manager) StartRecording(id string) error {
 	cmd.WaitDelay = 15 * time.Second
 	tail := &tailBuf{}
 	cmd.Stdout, cmd.Stderr = tail, tail
+	part := recPart{Time: time.Now()}
+	if old != nil {
+		cmd.Stdout = out // the recorder appends by itself
+		if fi, err := out.Stat(); err == nil {
+			part.At = fi.Size()
+		}
+	}
 	if err := cmd.Start(); err != nil {
 		cancel()
 		cleanup()
-		_ = os.Remove(filepath.Join(m.cfg.RecDir, tmp))
+		discard()
 		m.elog.Add(ch, "record", "error", "could not start streamlink", err.Error())
 		return err
 	}
-	m.cnt.Inc("streamlink_studio_recordings_started_total")
-	m.elog.Add(ch, "record", "info", "recording started -> "+tmp, "")
-	rec := &Rec{ChannelID: id, TmpName: tmp, Final: final, Started: time.Now(), Quality: quality,
-		cancel: cancel, done: make(chan struct{})}
-
-	plugin := ch.Plugin
-	if plugin == "" {
-		plugin = detectPlatform(ch.URL)
+	verb := "started"
+	if old != nil {
+		out.Close()
+		verb = "continued"
+		m.elog.Add(ch, "record", "info", "recording continued after a restart -> "+tmp, "interruption: "+gap.Round(time.Second).String())
+	} else {
+		act.Meta.Started = part.Time
+		m.cnt.Inc("streamlink_studio_recordings_started_total")
+		m.elog.Add(ch, "record", "info", "recording started -> "+tmp, "")
 	}
-	m.meta.set([]string{tmp, final}, RecMeta{ChannelID: ch.ID, Streamer: streamerName(ch), Platform: plugin,
-		Title: title, Quality: quality, Started: rec.Started})
+	act.Parts = append(slices.Clone(act.Parts), part)
+	act.PID = cmd.Process.Pid
+	m.active.put(act)
+	rec := &Rec{ChannelID: id, TmpName: tmp, Final: final, Started: act.Meta.Started, Quality: quality,
+		cancel: cancel, done: make(chan struct{}), act: act, resumed: old != nil}
+	m.meta.set([]string{tmp, final}, act.Meta)
 
 	rec.chat = m.startChat(ch, rec)
 	m.mu.Lock()
@@ -642,7 +761,7 @@ func (m *Manager) StartRecording(id string) error {
 	rt.Status = StatusRecording
 	rt.Error = ""
 	m.mu.Unlock()
-	log.Printf("[%s] recording started -> %s (%s)", streamerName(ch), tmp, quality)
+	log.Printf("[%s] recording %s -> %s (%s)", streamerName(ch), verb, tmp, quality)
 
 	m.wg.Add(1)
 	go func() {
@@ -651,6 +770,7 @@ func (m *Manager) StartRecording(id string) error {
 		werr := cmd.Wait()
 		cleanup()
 		cancel()
+		m.awaitQuit(rec)
 		m.finishRecording(ch, rec, werr, tail.String())
 	}()
 	return nil
@@ -665,6 +785,9 @@ func (m *Manager) finishRecording(ch Channel, rec *Rec, werr error, output strin
 	log.Printf("[%s] recording finished (%d bytes, err=%v)", streamerName(ch), size, werr)
 	if rec.chat != nil {
 		rec.chat.stop(ch, size > 0)
+	}
+	if m.keepWaiting(ch, rec, size, output) {
+		return
 	}
 	switch {
 	case rec.stopped:
@@ -718,30 +841,23 @@ func (m *Manager) finishRecording(ch Channel, rec *Rec, werr error, output strin
 	if size == 0 {
 		_ = os.Remove(tmpPath)
 		m.meta.remove(rec.TmpName, rec.Final)
+		m.active.remove(rec.TmpName)
 		return
 	}
-	if filepath.Ext(rec.Final) == ".ts" || !m.st.Settings().RemuxAfter {
-		if rec.Final != rec.TmpName {
-			m.meta.remove(rec.Final) // the file stays a .ts
-		}
-		return // remux disabled (or .ts requested): keep the raw .ts file
-	}
-	// remux .ts -> final container, then drop the .ts
-	j := m.newJob("remux", rec.TmpName, rec.Final)
-	if err := m.runFFmpeg(j, remuxArgs(tmpPath, filepath.Join(m.cfg.RecDir, rec.Final)), tmpPath, 0); err == nil {
-		_ = os.Remove(tmpPath)
-		m.meta.remove(rec.TmpName)
-	} else {
-		m.meta.remove(rec.Final)
-		log.Printf("[%s] remux failed, keeping %s: %v", streamerName(ch), rec.TmpName, err)
-		m.elog.Add(ch, "job", "warn", "remux failed, raw .ts kept: "+rec.TmpName, err.Error())
-	}
+	m.finalize(rec.act)
 }
 
 // StopRecording gracefully stops a recording (SIGINT, then kill after 15s).
 func (m *Manager) StopRecording(id string) error {
 	m.mu.Lock()
 	rt := m.rt[id]
+	if a := m.waiting[id]; a != nil && (rt == nil || rt.rec == nil) { // not continued yet
+		delete(m.waiting, id)
+		m.rtLocked(id).suppress = true
+		m.mu.Unlock()
+		m.finishWaiting(a, "stopped by the user")
+		return nil
+	}
 	if rt == nil || rt.rec == nil {
 		m.mu.Unlock()
 		return &httpError{409, "not recording"}
@@ -762,15 +878,23 @@ func (m *Manager) ActiveFile(name string) bool {
 			return true
 		}
 	}
-	return false
+	for _, a := range m.waiting {
+		if a.Tmp == name || a.Final == name {
+			return true
+		}
+	}
+	return slices.ContainsFunc(m.unfinished, func(a activeRec) bool { return a.Tmp == name || a.Final == name })
 }
 
-// Shutdown stops all recordings and waits for background work.
+// Shutdown stops all recordings and waits for background work. The recordings
+// stay unfinished, the next start continues them (unless that is switched off).
 func (m *Manager) Shutdown(timeout time.Duration) {
+	m.quitOnce.Do(func() { close(m.quit) })
+	resume := m.resumeLimit() > 0
 	m.mu.Lock()
 	for _, rt := range m.rt {
 		if rt.rec != nil {
-			rt.rec.stopped = true
+			rt.rec.stopped = rt.rec.stopped || !resume
 			rt.rec.cancel()
 		}
 	}

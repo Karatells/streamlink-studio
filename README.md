@@ -6,6 +6,7 @@ and lets you play, convert and trim recordings in the browser.
 
 * **Auto-monitoring & recording** – a background poller checks every channel and starts recording when it goes live.
 * **Auth & plugins** – Twitch OAuth token (ad-free / sub-only), `cookies.txt` (YouTube members-only, 18+), HTTP proxy & headers (Kick), plugin e-mail/password. Global credentials with per-channel overrides.
+* **Restart-proof recordings** – when the panel restarts (update, crash, server reboot) while something is being recorded, the recording goes on in the same file if the stream is still on, in the same quality, and no more than 5 minutes have passed (Settings → Recording, 0 = off). The seconds missed during the restart are fetched again as far as the site still offers them. The finished video has one continuous timeline, and the saved chat follows it. If the stream has ended or its quality has changed, the old recording is finished as usual and a new one gets its own file. Unfinished recordings are listed in `<data>/active.json`.
 * **Patreon livestreams** – native Patreon streams are recorded with a streamlink plugin that ships inside Studio (`plugins/patreon.py`). It is written to `<data>/plugins` at every start, so every update, in-app or `install.sh`, installs or refreshes it by itself. Add `https://www.patreon.com/<creator>` as a channel and put your `session_id` cookie into Settings → Accounts, or into the settings of one channel (a `cookies.txt` of a channel overrides it). The value is sent to patreon.com only, never to the video CDN. A missing or expired session is reported as an authorization problem, not as "offline".
 * **Library** – all videos in one place, grouped by day, with large previews on a computer or tablet and a compact list on a phone. New recordings are *temporary* and are removed by the cleanup rules; press **Keep** (or put a video into a folder) and the cleanup never touches it. Search, filter by streamer and date, drag videos onto a folder, select several for bulk actions.
 * **Trash** – deleting asks whether to move the video to the trash (3 days by default, Settings → Storage) or to delete it forever; moving to the trash can be undone right away. When the disk runs low and the cleanup may delete, the trash is emptied first. The automatic cleanup and deletions made over FTP or from Telegram are permanent.
@@ -59,7 +60,7 @@ Settings have nine sections (`#/settings/recording|accounts|storage|notification
   show when an update is available.
 * **One-button update** downloads `streamlink-studio_linux_<arch>.tar.gz`, **refuses to continue without a matching
   `checksums.txt` entry**, test-runs the new binary, keeps the old one as `streamlink-studio.prev`, swaps the file and
-  restarts (active recordings are stopped and saved first; the page reloads when the new version is up).
+  restarts (active recordings go on in the same files afterwards, see *Restart-proof recordings*; the page reloads when the new version is up).
   The restart needs systemd (`install.sh` sets `Restart=always` and gives the service user write access to the install
   directory). Older installs or other setups see the manual `install.sh --update` command instead – run it once to enable the button.
 * `STUDIO_UPDATE_REPO` / `STUDIO_UPDATE_API` override the GitHub repository / API base (forks, tests).

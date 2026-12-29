@@ -47,6 +47,7 @@ type Settings struct {
 	DefaultInterval int      `json:"default_interval"`
 	DefaultTemplate string   `json:"default_template"`
 	RemuxAfter      bool     `json:"remux_after"`
+	ResumeMinutes   *int     `json:"resume_minutes,omitempty"` // continue a recording this long after a restart (nil = default, 0 = off)
 	StreamlinkBin   string   `json:"streamlink_bin"`
 	FFmpegBin       string   `json:"ffmpeg_bin"`
 	UpdateChannel   string   `json:"update_channel"`   // "" = the channel the program was installed from

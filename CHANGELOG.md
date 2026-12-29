@@ -9,6 +9,7 @@ A new panel: every screen was redesigned for phones, tablets and computers.
 - **Video page**: player, chat that follows the video, chat activity on the timeline, moments and cutting together
 - **Channels**: what is recording now, what needs attention and why, with the button that fixes it
 - **Activity**: processing and events on one page, with progress and time left
+- **Recordings survive a restart**: after an update, a crash or a reboot a recording goes on in the same file, together with its chat, if the stream is still on (within 5 minutes, adjustable)
 - **Settings**: 9 sections instead of 11 tabs, one bar for unsaved changes, one table for all notifications
 - New icons everywhere: [Phosphor Icons](https://phosphoricons.com)
 - A separate Patreon `session_id` can be set for a channel

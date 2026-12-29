@@ -135,6 +135,7 @@ type SettingsView struct {
 	DefaultInterval int      `json:"default_interval"`
 	DefaultTemplate string   `json:"default_template"`
 	RemuxAfter      bool     `json:"remux_after"`
+	ResumeMinutes   int      `json:"resume_minutes"`
 	StreamlinkBin   string   `json:"streamlink_bin"`
 	FFmpegBin       string   `json:"ffmpeg_bin"`
 	UpdateChannel   string   `json:"update_channel"` // "" = installed channel
@@ -200,7 +201,7 @@ func settingsView(s Settings) SettingsView {
 		FTPRequireTLS: s.FTPRequireTLS, FTPPassive: s.FTPPassive, FTPPublicIP: s.FTPPublicIP, TelegramOn: s.TelegramOn, HasTelegramToken: s.TelegramToken != "", TelegramUsers: append([]int64{}, s.TelegramUsers...),
 		TelegramControl: s.TelegramControl, TelegramTypes: tt, TelegramLang: s.TelegramLang, HasTwitchToken: s.TwitchToken != "", HasPatreon: s.PatreonSession != "", HasCookies: s.HasCookies, Proxy: s.Proxy,
 		DefaultQuality: s.DefaultQuality, DefaultInterval: s.DefaultInterval, DefaultTemplate: s.DefaultTemplate,
-		RemuxAfter: s.RemuxAfter, StreamlinkBin: s.StreamlinkBin, FFmpegBin: s.FFmpegBin, UpdateChannel: s.UpdateChannel,
+		RemuxAfter: s.RemuxAfter, ResumeMinutes: resumeMinutes(s), StreamlinkBin: s.StreamlinkBin, FFmpegBin: s.FFmpegBin, UpdateChannel: s.UpdateChannel,
 		UpdateAuto: !s.UpdateCheckOff, NotifyOff: append([]string{}, s.NotifyOff...),
 		GotifyOn: s.GotifyOn, GotifyURL: s.GotifyURL, HasGotifyToken: s.GotifyToken != "", GotifyTypes: gt, GotifyLang: s.GotifyLang,
 		CompressCodec: orDefault(s.CompressCodec, "h264"), CompressLevel: orDefault(s.CompressLevel, "balanced"),
@@ -580,6 +581,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		DefaultInterval *int      `json:"default_interval"`
 		DefaultTemplate *string   `json:"default_template"`
 		RemuxAfter      *bool     `json:"remux_after"`
+		ResumeMinutes   *int      `json:"resume_minutes"`
 		StreamlinkBin   *string   `json:"streamlink_bin"`
 		FFmpegBin       *string   `json:"ffmpeg_bin"`
 		UpdateChannel   *string   `json:"update_channel"`
@@ -803,6 +805,13 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.RetainAuto != nil {
 		s.RetainAuto = *in.RetainAuto
+	}
+	if in.ResumeMinutes != nil {
+		if *in.ResumeMinutes < 0 || *in.ResumeMinutes > maxResumeMinutes {
+			writeErr(w, errBad("continue after a restart: 0-60 minutes"))
+			return
+		}
+		s.ResumeMinutes = in.ResumeMinutes
 	}
 	if in.TrashDays != nil {
 		if *in.TrashDays < 1 || *in.TrashDays > maxTrashDays {

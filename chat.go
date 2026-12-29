@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"net"
 	"net/url"
@@ -33,7 +34,6 @@ import (
 var chatFormats = []string{"txt", "jsonl", "srt"}
 
 const (
-	maxChatMem  = 300000 // messages kept for the .srt
 	srtShowFor  = 6 * time.Second
 	srtMaxLines = 4
 )
@@ -320,36 +320,38 @@ func srtTime(d time.Duration) string {
 	return fmt.Sprintf("%02d:%02d:%02d,%03d", ms/3600000, ms/60000%60, ms/1000%60, ms%1000)
 }
 
-// writeSRT turns messages into subtitles: each shows for a few seconds, and
+// srtWriter turns messages into subtitles: each shows for a few seconds, and
 // messages arriving close together are stacked (newest at the bottom).
-func writeSRT(w io.Writer, msgs []ChatMsg) error {
-	n := 0
-	for i, m := range msgs {
-		start := time.Duration(m.Offset * float64(time.Second))
-		end := start + srtShowFor
-		var lines []string
-		for j := i; j >= 0 && len(lines) < srtMaxLines; j-- { // earlier messages still on screen
-			pj := time.Duration(msgs[j].Offset * float64(time.Second))
-			if start-pj >= srtShowFor {
-				break
-			}
-			l := msgs[j].Name + ": " + msgs[j].Text
-			if msgs[j].Kind == "event" {
-				l = "★ " + msgs[j].Text
-			}
-			lines = append([]string{l}, lines...)
-		}
-		n++
-		if _, err := fmt.Fprintf(w, "%d\n%s --> %s\n%s\n\n", n, srtTime(start), srtTime(end), strings.Join(lines, "\n")); err != nil {
-			return err
-		}
+type srtWriter struct {
+	n    int       // subtitles written
+	last []ChatMsg // the latest messages, oldest first
+}
+
+func (s *srtWriter) add(w io.Writer, m ChatMsg) error {
+	if s.last = append(s.last, m); len(s.last) > srtMaxLines {
+		s.last = s.last[1:]
 	}
-	return nil
+	start := time.Duration(m.Offset * float64(time.Second))
+	var lines []string
+	for _, x := range s.last {
+		if start-time.Duration(x.Offset*float64(time.Second)) >= srtShowFor { // off the screen already
+			continue
+		}
+		l := x.Name + ": " + x.Text
+		if x.Kind == "event" {
+			l = "★ " + x.Text
+		}
+		lines = append(lines, l)
+	}
+	s.n++
+	_, err := fmt.Fprintf(w, "%d\n%s --> %s\n%s\n\n", s.n, srtTime(start), srtTime(start+srtShowFor), strings.Join(lines, "\n"))
+	return err
 }
 
 // ------------------------------------------------------------------ merging
 
 var (
+	chatTxtLine = regexp.MustCompile(`(?m)^\[\d+:\d\d:\d\d\]`)
 	chatTxtTime = regexp.MustCompile(`^\[(\d+):(\d\d):(\d\d)\]`)
 	chatSrtTime = regexp.MustCompile(`^(\d+):(\d\d):(\d\d),(\d{3}) --> (\d+):(\d\d):(\d\d),(\d{3})\s*$`)
 )
@@ -371,11 +373,11 @@ func mergeChats(videos []string, starts []float64, result string) error {
 			}
 			switch f {
 			case "txt":
-				shiftChatTxt(&buf, b, starts[i], !found)
+				shiftChatTxt(&buf, b, later(starts[i]), !found)
 			case "jsonl":
-				shiftChatJSONL(&buf, b, starts[i])
+				shiftChatJSONL(&buf, b, later(starts[i]))
 			case "srt":
-				srtN = shiftChatSRT(&buf, b, starts[i], srtN)
+				srtN = shiftChatSRT(&buf, b, later(starts[i]), srtN)
 			}
 			found = true
 		}
@@ -399,6 +401,25 @@ func mergeChats(videos []string, starts []float64, result string) error {
 	return nil
 }
 
+// retime maps a time in the old video (seconds) to the time in the new one.
+type retime func(float64) float64
+
+func later(by float64) retime { return func(s float64) float64 { return s + by } }
+
+// retimeChat rewrites the times of one chat file.
+func retimeChat(format string, b []byte, at retime) []byte {
+	var buf bytes.Buffer
+	switch format {
+	case "txt":
+		shiftChatTxt(&buf, b, at, true)
+	case "jsonl":
+		shiftChatJSONL(&buf, b, at)
+	case "srt":
+		shiftChatSRT(&buf, b, at, 0)
+	}
+	return buf.Bytes()
+}
+
 func atoiAll(parts []string) []int {
 	out := make([]int, len(parts))
 	for i, p := range parts {
@@ -408,7 +429,7 @@ func atoiAll(parts []string) []int {
 }
 
 // shiftChatTxt keeps the "#" header of the first file only.
-func shiftChatTxt(w *bytes.Buffer, b []byte, by float64, header bool) {
+func shiftChatTxt(w *bytes.Buffer, b []byte, at retime, header bool) {
 	inHeader := true
 	for _, l := range strings.SplitAfter(string(b), "\n") {
 		if inHeader && (strings.HasPrefix(l, "#") || strings.TrimSpace(l) == "") {
@@ -420,21 +441,21 @@ func shiftChatTxt(w *bytes.Buffer, b []byte, by float64, header bool) {
 		inHeader = false
 		if m := chatTxtTime.FindStringSubmatch(l); m != nil {
 			n := atoiAll(m[1:])
-			l = "[" + fmtOffset(float64(n[0]*3600+n[1]*60+n[2])+by) + "]" + l[len(m[0]):]
+			l = "[" + fmtOffset(at(float64(n[0]*3600+n[1]*60+n[2]))) + "]" + l[len(m[0]):]
 		}
 		w.WriteString(l)
 	}
 	endLine(w)
 }
 
-func shiftChatJSONL(w *bytes.Buffer, b []byte, by float64) {
+func shiftChatJSONL(w *bytes.Buffer, b []byte, at retime) {
 	for _, l := range bytes.SplitAfter(b, []byte("\n")) {
 		var c ChatMsg
 		if json.Unmarshal(l, &c) != nil {
 			w.Write(l)
 			continue
 		}
-		c.Offset += by
+		c.Offset = at(c.Offset)
 		if j, err := json.Marshal(c); err == nil {
 			w.Write(append(j, '\n'))
 		}
@@ -443,16 +464,15 @@ func shiftChatJSONL(w *bytes.Buffer, b []byte, by float64) {
 }
 
 // shiftChatSRT renumbers the subtitles after the n already written; returns the new count.
-func shiftChatSRT(w *bytes.Buffer, b []byte, by float64, n int) int {
+func shiftChatSRT(w *bytes.Buffer, b []byte, at retime, n int) int {
 	lines := strings.SplitAfter(string(b), "\n")
-	d := time.Duration(by * float64(time.Second))
 	for i, l := range lines {
 		if m := chatSrtTime.FindStringSubmatch(l); m != nil {
 			v := atoiAll(m[1:])
-			at := func(k int) string {
-				return srtTime(d + time.Duration(((v[k]*60+v[k+1])*60+v[k+2])*1000+v[k+3])*time.Millisecond)
-			}
-			w.WriteString(at(0) + " --> " + at(4) + "\n")
+			sec := func(k int) float64 { return float64((v[k]*60+v[k+1])*60+v[k+2]) + float64(v[k+3])/1000 }
+			from := at(sec(0))
+			show := func(s float64) string { return srtTime(time.Duration(math.Round(s*1000)) * time.Millisecond) }
+			w.WriteString(show(from) + " --> " + show(from+sec(4)-sec(0)) + "\n")
 			continue
 		}
 		if i+1 < len(lines) && chatSrtTime.MatchString(lines[i+1]) { // the number above the times
@@ -489,7 +509,8 @@ type chatRecorder struct {
 	txt    *os.File
 	jsonl  *bufio.Writer
 	jf     *os.File
-	msgs   []ChatMsg // for the .srt
+	sf     *os.File
+	srt    srtWriter
 	count  atomic.Int64
 	lastAt atomic.Int64
 	err    string
@@ -514,18 +535,36 @@ func (m *Manager) startChat(ch Channel, rec *Rec) *chatRecorder {
 			cr.formats[f] = true
 		}
 	}
-	var err error
-	if cr.formats["txt"] {
-		if cr.txt, err = os.OpenFile(filepath.Join(cr.dir, chatName(cr.stem, "txt")), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640); err == nil {
+	// after a restart the chat goes on in the same files
+	open := func(format, unit string) (*os.File, []byte) {
+		if !cr.formats[format] {
+			return nil, nil
+		}
+		f, old, err := openChat(filepath.Join(cr.dir, chatName(cr.stem, format)), unit, rec.resumed)
+		if err != nil {
+			m.elog.Add(ch, "chat", "warn", "cannot write the chat file", err.Error())
+			return nil, nil
+		}
+		return f, old
+	}
+	have := 0
+	var old []byte
+	if cr.txt, old = open("txt", "\n"); cr.txt != nil {
+		have = max(have, len(chatTxtLine.FindAllIndex(old, -1)))
+		if len(old) == 0 {
 			fmt.Fprintf(cr.txt, "# Chat of %s (twitch.tv/%s), recording started %s\n# Times are relative to the start of the recording.\n\n",
 				streamerName(ch), login, rec.Started.Format(time.RFC3339))
 		}
 	}
-	if cr.formats["jsonl"] {
-		if cr.jf, err = os.OpenFile(filepath.Join(cr.dir, chatName(cr.stem, "jsonl")), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640); err == nil {
-			cr.jsonl = bufio.NewWriter(cr.jf)
-		}
+	if cr.jf, old = open("jsonl", "\n"); cr.jf != nil {
+		have = max(have, bytes.Count(old, []byte("\n")))
+		cr.jsonl = bufio.NewWriter(cr.jf)
 	}
+	if cr.sf, old = open("srt", "\n\n"); cr.sf != nil {
+		cr.srt.n = bytes.Count(old, []byte("\n\n"))
+		have = max(have, cr.srt.n)
+	}
+	cr.count.Store(int64(have))
 	ctx, cancel := context.WithCancel(context.Background())
 	cr.cancel = cancel
 	go func() {
@@ -534,6 +573,32 @@ func (m *Manager) startChat(ch Channel, rec *Rec) *chatRecorder {
 	}()
 	m.elog.Add(ch, "chat", "info", "chat capture started: #"+login, "")
 	return cr
+}
+
+// openChat opens a chat file for writing. keep = append to what is there: a last
+// entry cut off by a crash is dropped (every entry ends with unit).
+func openChat(path, unit string, keep bool) (*os.File, []byte, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o640)
+	if err != nil {
+		return nil, nil, err
+	}
+	var old []byte
+	if keep {
+		old, err = io.ReadAll(f)
+		if i := bytes.LastIndex(old, []byte(unit)); i >= 0 {
+			old = old[:i+len(unit)]
+		} else {
+			old = nil
+		}
+	}
+	if err == nil {
+		err = f.Truncate(int64(len(old)))
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, old, nil
 }
 
 func (cr *chatRecorder) add(msg ChatMsg) {
@@ -548,8 +613,8 @@ func (cr *chatRecorder) add(msg ChatMsg) {
 			cr.jsonl.WriteByte('\n')
 		}
 	}
-	if cr.formats["srt"] && len(cr.msgs) < maxChatMem {
-		cr.msgs = append(cr.msgs, msg)
+	if cr.sf != nil {
+		_ = cr.srt.add(cr.sf, msg)
 	}
 	cr.count.Add(1)
 	cr.lastAt.Store(time.Now().Unix())
@@ -670,15 +735,10 @@ func (cr *chatRecorder) stop(ch Channel, keep bool) {
 	if cr.jf != nil {
 		cr.jf.Close()
 	}
-	n := cr.count.Load()
-	if cr.formats["srt"] && keep && n > 0 {
-		if f, err := os.Create(filepath.Join(cr.dir, chatName(cr.stem, "srt"))); err == nil {
-			bw := bufio.NewWriter(f)
-			_ = writeSRT(bw, cr.msgs)
-			_ = bw.Flush()
-			f.Close()
-		}
+	if cr.sf != nil {
+		cr.sf.Close()
 	}
+	n := cr.count.Load()
 	if !keep || n == 0 { // nothing worth keeping
 		for _, f := range chatFormats {
 			_ = os.Remove(filepath.Join(cr.dir, chatName(cr.stem, f)))

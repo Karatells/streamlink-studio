@@ -78,7 +78,7 @@ func TestMergeJoinsChatAndRemovesSources(t *testing.T) {
 		writeFile(t, filepath.Join(rec, n+".chat.txt"), "# Chat of "+n+"\n\n"+msgs[0].txtLine())
 		writeJSONL(t, filepath.Join(rec, n+".chat.jsonl"), msgs)
 		var b strings.Builder
-		_ = writeSRT(&b, msgs)
+		writeSRT(t, &b, msgs)
 		writeFile(t, filepath.Join(rec, n+".chat.srt"), b.String())
 	}
 	c, raw := call(t, a, "POST", "/api/recordings/merge", map[string]any{"names": []string{"one.mp4", "two.mp4"}, "delete_sources": true})
