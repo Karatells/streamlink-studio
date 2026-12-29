@@ -175,8 +175,9 @@ func (f *FTP) accept(ctx context.Context, ln net.Listener, s Settings) {
 		}
 		go func() {
 			sess := &ftpSess{f: f, c: c, cfg: s, cwd: "/"}
-			go func() { <-ctx.Done(); c.Close() }()
-			sess.serve()
+			stop := context.AfterFunc(ctx, func() { c.Close() })
+			defer stop()
+			sess.serve(ctx)
 		}()
 	}
 }
@@ -329,7 +330,7 @@ func (s *ftpSess) replyMulti(code int, first string, lines []string, last string
 	io.WriteString(s.c, b.String())
 }
 
-func (s *ftpSess) serve() {
+func (s *ftpSess) serve(ctx context.Context) {
 	defer s.c.Close()
 	host, _, _ := net.SplitHostPort(s.c.RemoteAddr().String())
 	s.ip = host
@@ -350,6 +351,9 @@ func (s *ftpSess) serve() {
 			if errors.Is(err, bufio.ErrBufferFull) {
 				s.reply(500, "Line too long")
 			}
+			return
+		}
+		if ctx.Err() != nil { // switched off: not one more command, even if the connection is not closed yet
 			return
 		}
 		cmd, arg, _ := strings.Cut(strings.TrimRight(string(line), "\r\n"), " ")

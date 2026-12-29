@@ -13,6 +13,7 @@ A new panel: every screen was redesigned for phones, tablets and computers.
 - New icons everywhere: [Phosphor Icons](https://phosphoricons.com)
 - A separate Patreon `session_id` can be set for a channel
 - Any video can be renamed
+- Fixed: an FTP client could run one more command right after FTP was switched off
 - Links to the old pages lead to the new ones. Existing files, folders and settings stay as they are
 
 ## v1.0.0
