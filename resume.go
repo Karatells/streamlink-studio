@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/store"
 	"github.com/Karatells/streamlink-studio/internal/util"
@@ -524,13 +525,13 @@ func (m *Manager) alignChat(a activeRec, parts []partInfo) {
 		}
 		return res
 	}
-	for _, f := range chatFormats {
-		name := filepath.Join(m.cfg.RecDir, chatName(chatStem(a.Final), f))
+	for _, f := range chat.Formats {
+		name := filepath.Join(m.cfg.RecDir, chat.Name(chat.Stem(a.Final), f))
 		b, err := os.ReadFile(name)
 		if err != nil {
 			continue
 		}
-		if err := fsutil.WriteAtomic(name, retimeChat(f, b, at)); err != nil {
+		if err := fsutil.WriteAtomic(name, chat.Rewrite(f, b, at)); err != nil {
 			m.elog.Add(a.Channel, "chat", "warn", "could not adjust the chat times", err.Error())
 		}
 	}

@@ -1,21 +1,18 @@
-package main
+// Package notify keeps the notifications of the bell menu and sends them to
+// Gotify.
+package notify
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
-	"path/filepath"
-	"regexp"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/Karatells/streamlink-studio/internal/httpx"
 	"github.com/Karatells/streamlink-studio/internal/i18n"
 )
 
 // Notification types. The UI builds the (translated) text from the type and params.
-var notifyTypes = []string{"stream_live", "stream_ended", "rec_failed", "auth_error", "job_started", "job_done", "job_failed", "update_available", "disk_low", "cleanup_done"}
+var Types = []string{"stream_live", "stream_ended", "rec_failed", "auth_error", "job_started", "job_done", "job_failed", "update_available", "disk_low", "cleanup_done"}
 
 const (
 	maxNotifications = 300
@@ -37,18 +34,18 @@ type notifyFile struct {
 	Items    []Notification `json:"items"` // oldest first
 }
 
-// Notifier keeps the event log shown on the Notifications page.
-type Notifier struct {
+// Center keeps the event log shown on the Notifications page.
+type Center struct {
 	mu    sync.Mutex
 	path  string
 	d     notifyFile
 	muted func() []string
 	seen  map[string]time.Time // dedupe key -> last time
-	sink  func(Notification)   // external delivery (Gotify); runs for muted types too
+	Sink  func(Notification)   // external delivery (Gotify); runs for muted types too
 }
 
-func OpenNotifier(path string, muted func() []string) *Notifier {
-	n := &Notifier{path: path, muted: muted, seen: map[string]time.Time{}}
+func Open(path string, muted func() []string) *Center {
+	n := &Center{path: path, muted: muted, seen: map[string]time.Time{}}
 	if b, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(b, &n.d)
 	}
@@ -63,7 +60,7 @@ func OpenNotifier(path string, muted func() []string) *Notifier {
 	return n
 }
 
-func (n *Notifier) saveLocked() {
+func (n *Center) saveLocked() {
 	b, err := json.Marshal(n.d)
 	if err != nil {
 		return
@@ -88,7 +85,7 @@ func levelFor(typ string) string {
 
 // Notify records an event unless its type is muted or it repeats within an hour.
 // dedupe may be empty (never deduplicated).
-func (n *Notifier) Notify(typ, platform string, params map[string]string, dedupe string) {
+func (n *Center) Notify(typ, platform string, params map[string]string, dedupe string) {
 	if n == nil {
 		return
 	}
@@ -118,7 +115,7 @@ func (n *Notifier) Notify(typ, platform string, params map[string]string, dedupe
 		}
 		n.saveLocked()
 	}
-	sink := n.sink
+	sink := n.Sink
 	n.mu.Unlock()
 	if sink != nil {
 		sink(it)
@@ -126,7 +123,7 @@ func (n *Notifier) Notify(typ, platform string, params map[string]string, dedupe
 }
 
 // Has reports whether an event of this type with params[key]==val is already logged.
-func (n *Notifier) Has(typ, key, val string) bool {
+func (n *Center) Has(typ, key, val string) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for _, it := range n.d.Items {
@@ -138,7 +135,7 @@ func (n *Notifier) Has(typ, key, val string) bool {
 }
 
 // Summary is what /api/state carries.
-func (n *Notifier) Summary() map[string]int64 {
+func (n *Center) Summary() map[string]int64 {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	var unread, last int64
@@ -152,7 +149,7 @@ func (n *Notifier) Summary() map[string]int64 {
 }
 
 // List returns the log newest first plus the read watermark.
-func (n *Notifier) List() ([]Notification, int64) {
+func (n *Center) List() ([]Notification, int64) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	out := make([]Notification, 0, len(n.d.Items))
@@ -162,7 +159,7 @@ func (n *Notifier) List() ([]Notification, int64) {
 	return out, n.d.LastRead
 }
 
-func (n *Notifier) MarkAllRead() {
+func (n *Center) MarkAllRead() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if len(n.d.Items) > 0 {
@@ -171,7 +168,7 @@ func (n *Notifier) MarkAllRead() {
 	n.saveLocked()
 }
 
-func (n *Notifier) Clear() {
+func (n *Center) Clear() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if len(n.d.Items) > 0 {
@@ -204,61 +201,11 @@ func (n Notification) Text(lang string) (title, msg string) {
 	return i18n.Default.Tr(lang, "ntf_type_"+n.Type), msg
 }
 
-// ------------------------------------------------------------- HTTP
-
-func (a *API) listNotifications(w http.ResponseWriter, r *http.Request) {
-	items, lastRead := a.m.notes.List()
-	httpx.WriteJSON(w, 200, map[string]any{"items": items, "last_read": lastRead, "types": notifyTypes})
-}
-
-func (a *API) readNotifications(w http.ResponseWriter, r *http.Request) {
-	a.m.notes.MarkAllRead()
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (a *API) clearNotifications(w http.ResponseWriter, r *http.Request) {
-	a.m.notes.Clear()
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func validNotifyType(t string) bool {
-	for _, x := range notifyTypes {
+func ValidType(t string) bool {
+	for _, x := range Types {
 		if x == t {
 			return true
 		}
 	}
 	return false
-}
-
-// ------------------------------------------------------------- platform icons
-
-var iconFileRe = regexp.MustCompile(`^[a-z0-9_-]{1,40}\.(svg|png|webp)$`)
-
-// customIcons lists platform icons the user dropped into <data>/icons
-// (e.g. twitch.svg); the UI falls back to a monogram badge for the rest.
-func (a *API) customIcons() map[string]string {
-	out := map[string]string{}
-	es, err := os.ReadDir(filepath.Join(a.m.cfg.DataDir, "icons"))
-	if err != nil {
-		return out
-	}
-	for _, e := range es {
-		if !e.IsDir() && iconFileRe.MatchString(e.Name()) {
-			out[strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))] = e.Name()
-		}
-	}
-	return out
-}
-
-func (a *API) serveIcon(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("file")
-	if !iconFileRe.MatchString(name) {
-		http.NotFound(w, r)
-		return
-	}
-	if strings.HasSuffix(name, ".svg") { // never let an SVG run script in our origin
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
-	}
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFile(w, r, filepath.Join(a.m.cfg.DataDir, "icons", name))
 }

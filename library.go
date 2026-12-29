@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 )
@@ -89,10 +90,10 @@ func (m *Manager) Library() []LibItem {
 		if it.Media {
 			it.Streamer, it.Platform, it.Title, it.Started = mediaInfo(it.Ref, name, fi.ModTime(), metas, channels, byID)
 			it.Quality = metas[it.Ref].Quality
-			it.Chat = chatFiles(filepath.Dir(p), name)
+			it.Chat = chat.FormatsOf(filepath.Dir(p), name)
 			it.Busy = busy(it.Ref)
-			stems[it.Folder+"/"+chatStem(name)] = true
-		} else if isChatSidecar(name) {
+			stems[it.Folder+"/"+chat.Stem(name)] = true
+		} else if chat.IsSidecar(name) {
 			sidecars = append(sidecars, it)
 			return nil
 		}
@@ -156,7 +157,7 @@ func (a *API) activity(w http.ResponseWriter, r *http.Request) {
 	}
 	n := min(max(queryInt(r, "bins", 96), 10), 400)
 	bins := make([]int, n)
-	msgs, _ := readChatJSONL(filepath.Join(filepath.Dir(p), chatName(chatStem(filepath.Base(p)), "jsonl")))
+	msgs, _ := chat.ReadJSONL(filepath.Join(filepath.Dir(p), chat.Name(chat.Stem(filepath.Base(p)), "jsonl")))
 	dur := 0.0
 	if len(msgs) > 0 {
 		dur = a.m.probeDuration(p)

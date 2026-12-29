@@ -1,4 +1,4 @@
-package main
+package notify
 
 import (
 	"bytes"
@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Karatells/streamlink-studio/internal/httpx"
 	"github.com/Karatells/streamlink-studio/internal/i18n"
 	"github.com/Karatells/streamlink-studio/internal/store"
 )
@@ -108,8 +107,8 @@ func gotifyPriority(level string) int {
 
 var errGotifyPermanent = errors.New("gotify rejected the request")
 
-// cleanGotifyURL validates and normalises the server address.
-func cleanGotifyURL(raw string) (string, error) {
+// CleanGotifyURL validates and normalises the server address.
+func CleanGotifyURL(raw string) (string, error) {
 	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
@@ -119,7 +118,7 @@ func cleanGotifyURL(raw string) (string, error) {
 }
 
 func (g *Gotify) post(s store.Settings, title, msg string, prio int) error {
-	base, err := cleanGotifyURL(s.GotifyURL)
+	base, err := CleanGotifyURL(s.GotifyURL)
 	if err != nil {
 		return fmt.Errorf("%w: %v", errGotifyPermanent, err)
 	}
@@ -174,47 +173,4 @@ func (g *Gotify) Status() map[string]any {
 		out["last_error_at"] = g.lastAt
 	}
 	return out
-}
-
-// ------------------------------------------------------------ HTTP
-
-func (a *API) gotifyStatus(w http.ResponseWriter, r *http.Request) {
-	httpx.WriteJSON(w, 200, a.m.gotify.Status())
-}
-
-// gotifyTest sends a test message using the posted values, falling back to the
-// saved ones (so the stored token never has to travel to the browser).
-func (a *API) gotifyTest(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		URL   *string `json:"url"`
-		Token *string `json:"token"`
-		Lang  *string `json:"lang"`
-	}
-	if err := httpx.ReadJSON(r, &in); err != nil {
-		httpx.WriteErr(w, err)
-		return
-	}
-	s := a.m.st.Settings()
-	if in.URL != nil {
-		s.GotifyURL = strings.TrimSpace(*in.URL)
-	}
-	if in.Token != nil && strings.TrimSpace(*in.Token) != "" {
-		s.GotifyToken = strings.TrimSpace(*in.Token)
-	}
-	if in.Lang != nil {
-		s.GotifyLang = *in.Lang
-	}
-	if _, err := cleanGotifyURL(s.GotifyURL); err != nil {
-		httpx.WriteErr(w, httpx.BadRequest(err.Error()))
-		return
-	}
-	if s.GotifyToken == "" {
-		httpx.WriteErr(w, httpx.BadRequest("Gotify application token is empty"))
-		return
-	}
-	if err := a.m.gotify.Test(s); err != nil {
-		httpx.WriteErr(w, httpx.NewError(502, err.Error()))
-		return
-	}
-	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
 }

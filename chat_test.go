@@ -1,110 +1,18 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
-	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/testkit"
 )
-
-func TestParseIRCAndMessages(t *testing.T) {
-	line := `@badges=moderator/1,subscriber/12;color=#FF0000;display-name=Cool\sGuy;emotes=25:0-4;id=abc;tmi-sent-ts=1700000005000 :coolguy!coolguy@coolguy.tmi.twitch.tv PRIVMSG #bob :Kappa hello: world` + "\r\n"
-	tags, prefix, cmd, params := parseIRC(line)
-	start := time.UnixMilli(1700000000000)
-	m, ok := toMsg(tags, prefix, cmd, params, start)
-	if !ok || m.Name != "Cool Guy" || m.User != "coolguy" || m.Text != "Kappa hello: world" || m.Color != "#FF0000" ||
-		m.Offset != 5 || len(m.Badges) != 2 || m.Badges[0] != "moderator" || m.Emotes != "25:0-4" || m.Kind != "msg" {
-		t.Fatalf("%+v", m)
-	}
-	// /me and control characters
-	tags, prefix, cmd, params = parseIRC("@display-name=A :a!a@a PRIVMSG #bob :\x01ACTION waves\x01\r\n")
-	if m, _ := toMsg(tags, prefix, cmd, params, start); m.Kind != "action" || m.Text != "waves" {
-		t.Fatalf("%+v", m)
-	}
-	tags, prefix, cmd, params = parseIRC("@display-name=A :a!a@a PRIVMSG #bob :one\x07two\r\n")
-	if m, _ := toMsg(tags, prefix, cmd, params, start); strings.ContainsRune(m.Text, 7) {
-		t.Fatalf("control characters kept: %q", m.Text)
-	}
-	// sub events
-	tags, prefix, cmd, params = parseIRC(`@msg-id=sub;system-msg=Neo\ssubscribed\sat\sTier\s1. :tmi.twitch.tv USERNOTICE #bob :thanks!` + "\r\n")
-	if m, ok := toMsg(tags, prefix, cmd, params, start); !ok || m.Kind != "event" || !strings.Contains(m.Text, "Neo subscribed at Tier 1.") {
-		t.Fatalf("%+v %v", m, ok)
-	}
-	// not chat
-	_, _, cmd, _ = parseIRC(":tmi.twitch.tv 001 justinfan1 :Welcome, GLHF!\r\n")
-	if cmd != "001" {
-		t.Fatal(cmd)
-	}
-	for in, want := range map[string]string{"https://www.twitch.tv/Bob_1": "bob_1", "https://twitch.tv/popout/zed/chat": "zed", "https://twitch.tv/": "", "https://twitch.tv/../x y": ""} {
-		if got := twitchLogin(in); got != want {
-			t.Errorf("twitchLogin(%q)=%q want %q", in, got, want)
-		}
-	}
-}
-
-func writeSRT(t *testing.T, w io.Writer, msgs []ChatMsg) {
-	t.Helper()
-	var s srtWriter
-	for _, m := range msgs {
-		if err := s.add(w, m); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func TestSRT(t *testing.T) {
-	msgs := []ChatMsg{{Offset: 1, Name: "a", Text: "hi"}, {Offset: 2.5, Name: "b", Text: "yo"}, {Offset: 30, Name: "c", Text: "later"}}
-	var b strings.Builder
-	writeSRT(t, &b, msgs)
-	out := b.String()
-	if !strings.Contains(out, "1\n00:00:01,000 --> 00:00:07,000\na: hi\n\n") ||
-		!strings.Contains(out, "2\n00:00:02,500 --> 00:00:08,500\na: hi\nb: yo\n\n") ||
-		!strings.Contains(out, "3\n00:00:30,000 --> 00:00:36,000\nc: later\n\n") {
-		t.Fatalf("%s", out)
-	}
-}
-
-// fakeIRC accepts one client, replays the given lines after JOIN and keeps the line open.
-func fakeIRC(t *testing.T, lines []string) string {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				defer c.Close()
-				r := bufio.NewReader(c)
-				for {
-					l, err := r.ReadString('\n')
-					if err != nil {
-						return
-					}
-					if strings.HasPrefix(l, "JOIN ") {
-						fmt.Fprint(c, "PING :tmi.twitch.tv\r\n")
-						for _, x := range lines {
-							fmt.Fprint(c, x+"\r\n")
-						}
-					}
-				}
-			}()
-		}
-	}()
-	return ln.Addr().String()
-}
 
 const fakeStreamlink = `#!/bin/sh
 for a in "$@"; do
@@ -118,23 +26,12 @@ sleep 30 >/dev/null 2>&1 &
 wait
 `
 
-func waitFor(t *testing.T, what string, f func() bool) {
-	t.Helper()
-	for i := 0; i < 100; i++ {
-		if f() {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatal("timeout: " + what)
-}
-
 func TestChatCapturedDuringRecording(t *testing.T) {
 	a, rec := testAPI(t)
 	sl := filepath.Join(t.TempDir(), "streamlink")
 	os.WriteFile(sl, []byte(fakeStreamlink), 0o755)
 	now := time.Now().UnixMilli()
-	t.Setenv("STUDIO_TWITCH_IRC", fakeIRC(t, []string{
+	t.Setenv("STUDIO_TWITCH_IRC", testkit.FakeIRC(t, []string{
 		fmt.Sprintf("@display-name=Ann;color=#00FF00;tmi-sent-ts=%d :ann!ann@ann PRIVMSG #bob :hello chat", now+1000),
 		fmt.Sprintf("@display-name=Ben;badges=moderator/1;tmi-sent-ts=%d :ben!ben@ben PRIVMSG #bob :\x01ACTION cheers\x01", now+2000),
 		":tmi.twitch.tv 001 x :Welcome",
@@ -158,7 +55,7 @@ func TestChatCapturedDuringRecording(t *testing.T) {
 	if c, raw := call(t, a, "POST", "/api/channels/"+ch.ID+"/record", nil); c >= 300 {
 		t.Fatal(c, string(raw))
 	}
-	waitFor(t, "3 messages", func() bool {
+	testkit.WaitFor(t, "3 messages", func() bool {
 		a.m.mu.Lock()
 		defer a.m.mu.Unlock()
 		rt := a.m.rt[ch.ID]
@@ -172,7 +69,7 @@ func TestChatCapturedDuringRecording(t *testing.T) {
 	if c, _ := call(t, a, "POST", "/api/channels/"+ch.ID+"/stop", nil); c >= 300 {
 		t.Fatal(c)
 	}
-	waitFor(t, "recording to finish", func() bool {
+	testkit.WaitFor(t, "recording to finish", func() bool {
 		a.m.mu.Lock()
 		defer a.m.mu.Unlock()
 		rt := a.m.rt[ch.ID]
@@ -193,7 +90,7 @@ func TestChatCapturedDuringRecording(t *testing.T) {
 	if video == "" {
 		t.Fatal("no video")
 	}
-	stem := chatStem(video)
+	stem := chat.Stem(video)
 	txt, _ := os.ReadFile(filepath.Join(rec, stem+".chat.txt"))
 	for _, want := range []string{"Ann: hello chat", "* Ben cheers", "* Cy gifted a sub"} {
 		if !strings.Contains(string(txt), want) {
@@ -262,7 +159,7 @@ func chatFilesIn(dir string) []string {
 	var out []string
 	es, _ := os.ReadDir(dir)
 	for _, e := range es {
-		if isChatSidecar(e.Name()) {
+		if chat.IsSidecar(e.Name()) {
 			out = append(out, e.Name())
 		}
 	}

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/notify"
 	"github.com/Karatells/streamlink-studio/internal/store"
 	"github.com/Karatells/streamlink-studio/internal/util"
 	"github.com/Karatells/streamlink-studio/internal/version"
@@ -181,7 +182,7 @@ type ApplyState struct {
 
 type Updater struct {
 	st        *store.Store
-	notes     *Notifier
+	notes     *notify.Center
 	api, repo string
 	exe       string // override of the running executable (tests)
 	noRestart bool   // tests: do not signal ourselves
@@ -195,7 +196,7 @@ type Updater struct {
 	notified  string // version already announced
 }
 
-func NewUpdater(st *store.Store, notes *Notifier) *Updater {
+func NewUpdater(st *store.Store, notes *notify.Center) *Updater {
 	u := &Updater{st: st, notes: notes, api: defaultAPI, repo: defaultRepo, client: &http.Client{Timeout: updateHTTPTimout}}
 	if v := os.Getenv("STUDIO_UPDATE_API"); v != "" { // for tests / GitHub Enterprise
 		u.api = strings.TrimRight(v, "/")

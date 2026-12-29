@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 	"github.com/Karatells/streamlink-studio/internal/store"
@@ -165,7 +166,7 @@ func (m *Manager) MoveToTrash(ref string) (*TrashItem, error) {
 		return nil, err
 	}
 	if !it.Dir {
-		moveChat(filepath.Dir(src), name, files, name, false)
+		chat.Move(filepath.Dir(src), name, files, name, false)
 		if n := fsutil.DirSize(files); n != it.Size {
 			it.Size = n
 			_ = write()
@@ -197,7 +198,7 @@ func (m *Manager) RestoreTrash(id string) (string, error) {
 	}
 	ref := joinRef(dirRef, name)
 	if !it.Dir {
-		moveChat(files, it.Name, dst, name, false)
+		chat.Move(files, it.Name, dst, name, false)
 		if !isSavedRef(ref) {
 			m.freshen(filepath.Join(dst, name))
 		}

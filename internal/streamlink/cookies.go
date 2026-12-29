@@ -1,4 +1,4 @@
-package main
+package streamlink
 
 import (
 	"bufio"
@@ -38,8 +38,8 @@ func parseNetscapeCookies(path, host string) ([]cookie, error) {
 	return out, sc.Err()
 }
 
-// validCookiesFile checks that the content looks like a Netscape cookies.txt.
-func validCookiesFile(b []byte) bool {
+// ValidCookiesFile checks that the content looks like a Netscape cookies.txt.
+func ValidCookiesFile(b []byte) bool {
 	n := 0
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "#HttpOnly_"))

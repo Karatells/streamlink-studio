@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/testkit"
 )
 
 const tgTestToken = "123456:ABCdefGhIJKlmnoPQRstuVWxyz0123456789"
@@ -263,7 +264,7 @@ func TestTelegramRecordingsFlow(t *testing.T) {
 	tg := api.tg
 	rec := api.m.cfg.RecDir
 	for _, n := range []string{"bob_a.mp4", "bob_b.mp4", "al_c.mp4"} {
-		mkVideo(t, filepath.Join(rec, n), "red")
+		testkit.MakeVideo(t, filepath.Join(rec, n), "red")
 	}
 	tg.handle(msg(111, 111, "private", "/recordings"))
 	if !strings.Contains(f.lastText(), "3") {
@@ -313,7 +314,7 @@ func TestTelegramViewsAreComplete(t *testing.T) {
 		_ = api.m.st.SetSettings(s)
 		api.m.cnt.Inc("streamlink_studio_checks_total", "result", "live")
 		_ = api.m.st.PutChannel(store.Channel{ID: "c1", URL: "https://twitch.tv/bob<b>", AuthMode: "global", AutoRecord: true})
-		mkVideo(t, filepath.Join(api.m.cfg.RecDir, "bob_a.mp4"), "red")
+		testkit.MakeVideo(t, filepath.Join(api.m.cfg.RecDir, "bob_a.mp4"), "red")
 		api.m.notes.Notify("stream_live", "twitch", map[string]string{"channel": "bob"}, "")
 		api.m.elog.Add(store.Channel{ID: "c1", URL: "https://twitch.tv/bob"}, "check", "warn", "a <script> & b", "")
 		api.m.lastTick.Store(time.Now().UnixNano())

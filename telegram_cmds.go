@@ -13,6 +13,7 @@ import (
 
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/i18n"
+	"github.com/Karatells/streamlink-studio/internal/notify"
 	"github.com/Karatells/streamlink-studio/internal/store"
 	"github.com/Karatells/streamlink-studio/internal/util"
 	"github.com/Karatells/streamlink-studio/internal/version"
@@ -246,7 +247,7 @@ func (t *Telegram) onCallback(s store.Settings, cb *tgCallback) {
 			return
 		}
 		cur := map[string]bool{}
-		for _, ty := range notifyTypes {
+		for _, ty := range notify.Types {
 			cur[ty] = tgTypeOn(s, ty)
 		}
 		switch verb {
@@ -259,12 +260,12 @@ func (t *Telegram) onCallback(s store.Settings, cb *tgCallback) {
 				cur[k] = false
 			}
 		default:
-			if validNotifyType(arg) {
+			if notify.ValidType(arg) {
 				cur[arg] = !cur[arg]
 			}
 		}
 		list := []string{}
-		for _, ty := range notifyTypes {
+		for _, ty := range notify.Types {
 			if cur[ty] {
 				list = append(list, ty)
 			}
@@ -802,7 +803,7 @@ func (t *Telegram) viewHealth(s store.Settings) (string, kbd) {
 
 func (t *Telegram) viewNotify(s store.Settings) (string, kbd) {
 	var k kbd
-	for _, ty := range notifyTypes {
+	for _, ty := range notify.Types {
 		mark := "⬜"
 		if tgTypeOn(s, ty) {
 			mark = "✅"

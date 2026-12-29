@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/metrics"
 	"github.com/Karatells/streamlink-studio/internal/store"
@@ -78,7 +79,7 @@ func (m *Manager) library() libStats {
 		}
 		if d.Type().IsRegular() {
 			if fi, err := d.Info(); err == nil {
-				if !isChatSidecar(d.Name()) {
+				if !chat.IsSidecar(d.Name()) {
 					v.saved++
 				}
 				v.savedBytes += fi.Size()

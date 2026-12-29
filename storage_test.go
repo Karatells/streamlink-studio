@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/notify"
 )
 
 func aged(t *testing.T, path string, size int64, age time.Duration) {
@@ -130,7 +131,7 @@ func TestStorageBackgroundPassAndNotifications(t *testing.T) {
 		if strings.HasPrefix(title, "ntf_") || strings.Contains(msg, "{") || strings.HasPrefix(msg, "ntf_") {
 			t.Errorf("%s: %q %q", lang, title, msg)
 		}
-		_, msg = Notification{Type: "disk_low", Params: map[string]string{"free": "1 GB", "limit": "5 GB"}}.Text(lang)
+		_, msg = notify.Notification{Type: "disk_low", Params: map[string]string{"free": "1 GB", "limit": "5 GB"}}.Text(lang)
 		if strings.Contains(msg, "{") || strings.HasPrefix(msg, "ntf_") {
 			t.Errorf("%s: %q", lang, msg)
 		}

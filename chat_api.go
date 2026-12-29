@@ -6,17 +6,18 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 )
 
 // serveChat sends one chat file of a video (inline text, or a download with ?dl=1).
 func serveChat(w http.ResponseWriter, r *http.Request, dir, video, format string) {
-	if !validChatFormat(format) {
+	if !chat.ValidFormat(format) {
 		httpx.WriteErr(w, httpx.BadRequest("unknown chat format"))
 		return
 	}
-	p := filepath.Join(dir, chatName(chatStem(video), format))
+	p := filepath.Join(dir, chat.Name(chat.Stem(video), format))
 	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
 		httpx.WriteErr(w, httpx.NewError(404, "no chat saved for this video"))
 		return

@@ -1,4 +1,6 @@
-package main
+// Package streamlink runs the streamlink program: arguments, credentials,
+// plugins, checks and the choice of quality.
+package streamlink
 
 import (
 	"bytes"
@@ -31,18 +33,18 @@ type CheckResult struct {
 	Resolved  string   `json:"resolved,omitempty"`  // stream that would actually be recorded
 }
 
-// Streamlink builds its command lines and asks it about channels.
-type Streamlink struct {
+// Client builds its command lines and asks it about channels.
+type Client struct {
 	st      *store.Store
 	dataDir string
 }
 
-func NewStreamlink(st *store.Store, dataDir string) *Streamlink {
-	return &Streamlink{st: st, dataDir: dataDir}
+func New(st *store.Store, dataDir string) *Client {
+	return &Client{st: st, dataDir: dataDir}
 }
 
 // Bin is the program to run.
-func (s *Streamlink) Bin() string {
+func (s *Client) Bin() string {
 	if s := s.st.Settings().StreamlinkBin; s != "" {
 		return s
 	}
@@ -57,7 +59,7 @@ func (s *Streamlink) Bin() string {
 var authHints = []string{"401", "403", "unauthorized", "forbidden", "login", "log in", "sign in",
 	"authenticat", "oauth", "token", "members-only", "members only", "subscriber", "age-restricted", "age restricted", "no access"}
 
-func looksLikeAuthError(msg string) bool {
+func LooksLikeAuthError(msg string) bool {
 	msg = strings.ToLower(msg)
 	for _, h := range authHints {
 		if strings.Contains(msg, h) {
@@ -72,7 +74,7 @@ func oneLine(s string) string {
 }
 
 // AuthActive reports whether any credential will be used for the channel.
-func (s *Streamlink) AuthActive(ch store.Channel) bool {
+func (s *Client) AuthActive(ch store.Channel) bool {
 	st := s.st.Settings()
 	plugin := ch.Plugin
 	if plugin == "" {
@@ -93,7 +95,7 @@ func (s *Streamlink) AuthActive(ch store.Channel) bool {
 // Args returns the streamlink options for a channel. Secrets (tokens,
 // cookies, passwords, proxy credentials) go into a private temporary config
 // file passed with --config so they do not show up in the process list.
-func (s *Streamlink) Args(ch store.Channel) ([]string, func(), error) {
+func (s *Client) Args(ch store.Channel) ([]string, func(), error) {
 	st := s.st.Settings()
 	noop := func() {}
 	plugin := ch.Plugin
@@ -202,7 +204,7 @@ func (s *Streamlink) Args(ch store.Channel) ([]string, func(), error) {
 // ------------------------------------------------------------------ check
 
 // Check asks streamlink whether the channel is live (streamlink --json).
-func (s *Streamlink) Check(ctx context.Context, ch store.Channel) CheckResult {
+func (s *Client) Check(ctx context.Context, ch store.Channel) CheckResult {
 	args, cleanup, err := s.Args(ch)
 	defer cleanup()
 	if err != nil {
@@ -238,7 +240,7 @@ func (s *Streamlink) Check(ctx context.Context, ch store.Channel) CheckResult {
 			msg = "unexpected streamlink output"
 		}
 		msg = eventlog.Redact(msg) // argument errors quote the options, secrets included
-		return CheckResult{Error: msg, AuthError: looksLikeAuthError(msg)}
+		return CheckResult{Error: msg, AuthError: LooksLikeAuthError(msg)}
 	}
 	res := CheckResult{Plugin: j.Plugin, Title: j.Metadata.Title}
 	if j.Metadata.ID != nil {
@@ -262,7 +264,7 @@ func (s *Streamlink) Check(ctx context.Context, ch store.Channel) CheckResult {
 			return res // simply offline
 		}
 		res.Error = j.Error
-		res.AuthError = looksLikeAuthError(j.Error)
+		res.AuthError = LooksLikeAuthError(j.Error)
 	}
 	return res
 }

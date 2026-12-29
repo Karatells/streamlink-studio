@@ -1,8 +1,7 @@
-package main
+package streamlink
 
 import (
 	"bytes"
-	"embed"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,16 +9,10 @@ import (
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/plugins"
 )
 
-// Streamlink plugins that are not part of streamlink itself. They are embedded
-// in the binary and written to <data>/plugins at every start, so any kind of
-// update (in-app, install.sh, a manual swap) brings the matching version along.
-
-//go:embed plugins/*.py
-var pluginFS embed.FS
-
-func (s *Streamlink) PluginDir() string {
+func (s *Client) PluginDir() string {
 	dir := filepath.Join(s.dataDir, "plugins")
 	if abs, err := filepath.Abs(dir); err == nil {
 		return abs
@@ -27,18 +20,18 @@ func (s *Streamlink) PluginDir() string {
 	return dir
 }
 
-// installPlugins writes the embedded plugins that are missing or outdated.
-func (s *Streamlink) installPlugins() error {
+// InstallPlugins writes the embedded plugins that are missing or outdated.
+func (s *Client) InstallPlugins() error {
 	dir := s.PluginDir()
 	if err := fsutil.EnsureDir(dir); err != nil {
 		return err
 	}
-	es, err := pluginFS.ReadDir("plugins")
+	es, err := plugins.Files.ReadDir(".")
 	if err != nil {
 		return err
 	}
 	for _, e := range es {
-		want, err := pluginFS.ReadFile("plugins/" + e.Name())
+		want, err := plugins.Files.ReadFile(e.Name())
 		if err != nil {
 			return err
 		}
@@ -61,7 +54,7 @@ func (s *Streamlink) installPlugins() error {
 
 // PatreonSession returns the session_id used for a channel: its own one, its own
 // cookies.txt, the global setting, or the global cookies.txt (in this order).
-func (s *Streamlink) PatreonSession(ch store.Channel) string {
+func (s *Client) PatreonSession(ch store.Channel) string {
 	if ch.PatreonSession != "" {
 		return ch.PatreonSession
 	}
@@ -89,8 +82,8 @@ func (s *Streamlink) PatreonSession(ch store.Channel) string {
 	return ""
 }
 
-// cleanPatreonSession accepts the bare cookie value or "session_id=<value>".
-func cleanPatreonSession(raw string) (string, error) {
+// CleanPatreonSession accepts the bare cookie value or "session_id=<value>".
+func CleanPatreonSession(raw string) (string, error) {
 	v := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(raw), "session_id="), ";")
 	if len(v) > 1024 || strings.ContainsAny(v, " \t\r\n;,\"'") {
 		return "", httpx.BadRequest("that does not look like a Patreon session_id cookie value")

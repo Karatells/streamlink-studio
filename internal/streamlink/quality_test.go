@@ -1,4 +1,4 @@
-package main
+package streamlink
 
 import "testing"
 
@@ -54,7 +54,7 @@ func TestResolveQuality(t *testing.T) {
 		{"no info best", "best", nil, "", "best"},
 	}
 	for _, c := range cases {
-		got := resolveQuality(c.spec, c.avail)
+		got := ResolveQuality(c.spec, c.avail)
 		if got.Name != c.want || got.Arg != c.arg {
 			t.Errorf("%s: resolveQuality(%q) = {%q %q}, want {%q %q}", c.name, c.spec, got.Name, got.Arg, c.want, c.arg)
 		}
@@ -73,7 +73,7 @@ func TestParseStreams(t *testing.T) {
 
 func TestExtremeStream(t *testing.T) {
 	names := []string{"audio_only", "720p60", "1080p_alt", "720p", "160p"}
-	if b, w := extremeStream(names, true), extremeStream(names, false); b != "720p60" || w != "160p" || extremeStream(nil, true) != "" {
+	if b, w := ExtremeStream(names, true), ExtremeStream(names, false); b != "720p60" || w != "160p" || ExtremeStream(nil, true) != "" {
 		t.Fatal(b, w)
 	}
 }

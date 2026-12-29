@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 )
@@ -146,7 +147,7 @@ func (m *Manager) startCompress(ref string, o CompressOpts) (*Job, error) {
 // finishCompress applies the "replace original" choice once the encode succeeded.
 func (m *Manager) finishCompress(j *Job, ref, in, outRef, out string, o CompressOpts) {
 	moveChatToResult := func(cp bool) {
-		moveChat(filepath.Dir(in), filepath.Base(in), filepath.Dir(out), filepath.Base(out), cp)
+		chat.Move(filepath.Dir(in), filepath.Base(in), filepath.Dir(out), filepath.Base(out), cp)
 	}
 	if !o.Replace {
 		moveChatToResult(true)

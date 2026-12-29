@@ -12,31 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Karatells/streamlink-studio/internal/fsutil"
+	"github.com/Karatells/streamlink-studio/internal/testkit"
 )
 
 func jsonOf(t *testing.T, raw []byte, v any) {
 	t.Helper()
 	if err := json.Unmarshal(raw, v); err != nil {
 		t.Fatalf("%v: %s", err, raw)
-	}
-}
-
-func TestSafeJoinRejectsEscapes(t *testing.T) {
-	root := t.TempDir()
-	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
-		t.Skip("no symlinks")
-	}
-	for _, bad := range []string{"../x", "a/../../x", "a//b/..", ".hidden", "a/.hidden/b", `a\b`, "link/x", "link"} {
-		if _, err := fsutil.SafeJoin(root, bad); err == nil {
-			t.Errorf("%q must be rejected", bad)
-		}
-	}
-	for _, good := range []string{"", "a", "a/b/c.mp4", "Папка/файл.mp4", "new/not/yet/there"} {
-		if _, err := fsutil.SafeJoin(root, good); err != nil {
-			t.Errorf("%q must be accepted: %v", good, err)
-		}
 	}
 }
 
@@ -275,8 +257,8 @@ func TestMigrateLegacySavedList(t *testing.T) {
 
 func TestTrimIntoSavedFolderAndMergeInSaved(t *testing.T) {
 	a, rec := testAPI(t)
-	mkVideo(t, filepath.Join(rec, "v.mp4"), "red")
-	mkVideo(t, filepath.Join(rec, "w.mp4"), "blue")
+	testkit.MakeVideo(t, filepath.Join(rec, "v.mp4"), "red")
+	testkit.MakeVideo(t, filepath.Join(rec, "w.mp4"), "blue")
 	a.m.meta.set([]string{"v.mp4"}, RecMeta{Streamer: "bob", Started: time.Now()})
 	a.m.meta.set([]string{"w.mp4"}, RecMeta{Streamer: "bob", Started: time.Now().Add(time.Minute)})
 	call(t, a, "POST", "/api/files/mkdir", map[string]string{"path": "", "name": "Clips"})

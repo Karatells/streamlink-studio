@@ -1,22 +1,19 @@
 package main
 
 import (
-	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Karatells/streamlink-studio/internal/auth"
-	"github.com/Karatells/streamlink-studio/internal/eventlog"
 	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/testkit"
 )
 
 func TestMetricsAndHealth(t *testing.T) {
 	api, _ := testAPI(t)
-	mkVideo(t, filepath.Join(api.m.cfg.RecDir, "v.mp4"), "red")
+	testkit.MakeVideo(t, filepath.Join(api.m.cfg.RecDir, "v.mp4"), "red")
 	api.m.cnt.Inc("streamlink_studio_checks_total", "result", "live")
 	api.m.notes.Notify("stream_live", "twitch", map[string]string{"channel": "bob"}, "")
 	api.m.lastTick.Store(time.Now().UnixNano())
@@ -69,68 +66,6 @@ func TestHealthzStalls(t *testing.T) {
 	}
 }
 
-func TestMetricsBearerToken(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("STUDIO_METRICS_TOKEN", "scrape-me")
-	a := auth.New("admin", "pw", dir)
-	h := a.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("data")) }))
-	do := func(path, authz string) int {
-		req := httptest.NewRequest("GET", path, nil)
-		if authz != "" {
-			req.Header.Set("Authorization", authz)
-		}
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		return rec.Code
-	}
-	if do("/metrics", "") == 200 {
-		t.Fatal("anonymous must be rejected")
-	}
-	if do("/metrics", "Bearer wrong") == 200 {
-		t.Fatal("wrong token must be rejected")
-	}
-	if do("/metrics", "Bearer scrape-me") != 200 {
-		t.Fatal("token should open /metrics")
-	}
-	if do("/api/state", "Bearer scrape-me") == 200 {
-		t.Fatal("token must not open anything but /metrics")
-	}
-}
-
-func TestEventLogCollapseFilterAndPersist(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "events.json")
-	l := eventlog.Open(path)
-	a := store.Channel{ID: "a", URL: "https://twitch.tv/bob"}
-	b := store.Channel{ID: "b", URL: "https://kick.com/al"}
-	l.Add(a, "check", "warn", "check failed", "boom")
-	l.Add(a, "check", "warn", "check failed", "boom again")
-	l.Add(b, "check", "warn", "check failed", "x")
-	l.Add(a, "record", "info", "recording started", "")
-	l.Add(a, "check", "warn", "check failed", "boom") // not consecutive for a -> new entry
-	if got := l.List("a", "info", 50); len(got) != 3 || got[2].Count != 2 || got[2].Detail != "boom again" {
-		t.Fatalf("collapse wrong: %+v", got)
-	}
-	if got := l.List("", "warn", 50); len(got) != 3 {
-		t.Fatalf("level filter wrong: %+v", got)
-	}
-	if got := l.List("b", "info", 50); len(got) != 1 || got[0].Platform != "kick" {
-		t.Fatalf("channel filter wrong: %+v", got)
-	}
-	l.Close()
-	if _, err := os.Stat(path); err != nil {
-		t.Fatal("log must be persisted on close")
-	}
-	l2 := eventlog.Open(path)
-	defer l2.Close()
-	if len(l2.List("", "info", 50)) != 4 { // 3 warn entries + the record entry
-		t.Fatal("entries lost after reopen")
-	}
-	l2.Add(a, "check", "info", "again", "")
-	if got := l2.List("", "info", 1); got[0].ID <= 4 {
-		t.Fatalf("IDs must keep growing after reopen: %+v", got)
-	}
-}
-
 func TestEventsAPIAndRecordingJournal(t *testing.T) {
 	api, _ := testAPI(t)
 	ch := store.Channel{ID: "c1", URL: "https://twitch.tv/zed"}
@@ -145,21 +80,5 @@ func TestEventsAPIAndRecordingJournal(t *testing.T) {
 	_, raw = call(t, api, "GET", "/api/events", nil)
 	if strings.Contains(string(raw), "no plugin") {
 		t.Fatal("clear did not clear")
-	}
-}
-
-func TestEventLogRedactsSecrets(t *testing.T) {
-	l := eventlog.Open(filepath.Join(t.TempDir(), "e.json"))
-	defer l.Close()
-	l.Add(store.Channel{ID: "a", URL: "https://twitch.tv/x"}, "check", "error",
-		"bad url https://x/y?token=SECRET1&sig=abc123&q=1", "Authorization: OAuth abcdefghijklmnop\npassword=hunter2 ok")
-	e := l.List("", "info", 1)[0]
-	for _, bad := range []string{"SECRET1", "abc123", "abcdefghijklmnop", "hunter2"} {
-		if strings.Contains(e.Msg+e.Detail, bad) {
-			t.Fatalf("%q leaked: %+v", bad, e)
-		}
-	}
-	if !strings.Contains(e.Msg, "q=1") {
-		t.Fatalf("harmless params must survive: %q", e.Msg)
 	}
 }

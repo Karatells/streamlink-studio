@@ -7,11 +7,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/notify"
 )
 
 type gotifyMsg struct {
@@ -107,7 +106,7 @@ func TestGotifyValidationAndSecrecy(t *testing.T) {
 	}
 	var v SettingsView
 	_ = json.Unmarshal(raw, &v)
-	if len(v.GotifyTypes) != len(notifyTypes) {
+	if len(v.GotifyTypes) != len(notify.Types) {
 		t.Fatalf("default should be all types, got %v", v.GotifyTypes)
 	}
 	call(t, api, "PUT", "/api/settings", map[string]any{"gotify_types": []string{}})
@@ -138,23 +137,5 @@ func TestGotifyTestEndpointAndRetry(t *testing.T) {
 	}
 	if c, _ := call(t, api, "POST", "/api/gotify/test", map[string]any{"url": "nonsense", "token": "k"}); c != 400 {
 		t.Fatalf("bad url: %d", c)
-	}
-
-	// transient 5xx is retried once, a 4xx is not
-	var hits atomic.Int32
-	flaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if hits.Add(1) == 1 {
-			http.Error(w, "x", 503)
-		}
-	}))
-	defer flaky.Close()
-	g := NewGotify(func() store.Settings { return store.Settings{GotifyOn: true, GotifyURL: flaky.URL, GotifyToken: "k"} })
-	g.retryGap = 10 * time.Millisecond
-	g.Enqueue(Notification{Type: "job_done", Level: "success", Params: map[string]string{"kind": "merge", "output": "a.mp4"}})
-	for i := 0; i < 100 && hits.Load() < 2; i++ {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if hits.Load() != 2 {
-		t.Fatalf("expected one retry, hits=%d", hits.Load())
 	}
 }

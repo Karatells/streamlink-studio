@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 	"github.com/Karatells/streamlink-studio/internal/store"
@@ -100,8 +101,8 @@ func (m *Manager) PlanCleanup(r CleanupRules, now time.Time) CleanupPlan {
 			continue
 		}
 		size := fi.Size()
-		for _, f := range chatFiles(m.cfg.RecDir, n) { // chat files go with their video
-			if cfi, err := os.Stat(filepath.Join(m.cfg.RecDir, chatName(chatStem(n), f))); err == nil {
+		for _, f := range chat.FormatsOf(m.cfg.RecDir, n) { // chat files go with their video
+			if cfi, err := os.Stat(filepath.Join(m.cfg.RecDir, chat.Name(chat.Stem(n), f))); err == nil {
 				size += cfi.Size()
 			}
 		}
@@ -164,7 +165,7 @@ func (m *Manager) removeRecording(name string) error {
 	if err := os.Remove(filepath.Join(m.cfg.RecDir, name)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	removeChat(m.cfg.RecDir, name)
+	chat.Remove(m.cfg.RecDir, name)
 	m.meta.remove(name)
 	return nil
 }

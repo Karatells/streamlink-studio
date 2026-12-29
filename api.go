@@ -15,10 +15,13 @@ import (
 	"time"
 
 	"github.com/Karatells/streamlink-studio/internal/auth"
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 	"github.com/Karatells/streamlink-studio/internal/i18n"
+	"github.com/Karatells/streamlink-studio/internal/notify"
 	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/streamlink"
 	"github.com/Karatells/streamlink-studio/internal/util"
 	"github.com/Karatells/streamlink-studio/internal/version"
 )
@@ -164,11 +167,11 @@ type SettingsView struct {
 func settingsView(s store.Settings) SettingsView {
 	gt := append([]string{}, s.GotifyTypes...)
 	if s.GotifyTypes == nil {
-		gt = append([]string{}, notifyTypes...)
+		gt = append([]string{}, notify.Types...)
 	}
 	tt := append([]string{}, s.TelegramTypes...)
 	if s.TelegramTypes == nil {
-		tt = append([]string{}, notifyTypes...)
+		tt = append([]string{}, notify.Types...)
 	}
 	port := s.FTPPort
 	if port == 0 {
@@ -224,7 +227,7 @@ func (m *Manager) ListRecordings() []RecInfo {
 		ri := RecInfo{Name: e.Name(), Size: fi.Size(), ModTime: fi.ModTime(),
 			Ext: strings.TrimPrefix(strings.ToLower(filepath.Ext(e.Name())), "."), Recording: m.ActiveFile(e.Name())}
 		ri.Streamer, ri.Platform, ri.Title, ri.Started = mediaInfo(e.Name(), e.Name(), fi.ModTime(), metas, channels, byID)
-		ri.Chat = chatFiles(m.cfg.RecDir, e.Name())
+		ri.Chat = chat.FormatsOf(m.cfg.RecDir, e.Name())
 		out = append(out, ri)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Started.After(out[j].Started) })
@@ -325,7 +328,7 @@ func applyInput(ch *store.Channel, in ChannelInput) error {
 		ch.OAuthToken = strings.TrimSpace(*in.OAuthToken)
 	}
 	if in.PatreonSession != nil {
-		v, err := cleanPatreonSession(*in.PatreonSession)
+		v, err := streamlink.CleanPatreonSession(*in.PatreonSession)
 		if err != nil {
 			return err
 		}
@@ -451,7 +454,7 @@ func (a *API) testChannel(w http.ResponseWriter, r *http.Request) {
 	res := a.m.sl.Check(ctx, ch)
 	if res.Live { // show which stream would be recorded for the configured quality
 		res.Requested = a.m.effectiveQuality(ch)
-		res.Resolved = resolveQuality(res.Requested, res.Streams).Name
+		res.Resolved = streamlink.ResolveQuality(res.Requested, res.Streams).Name
 	}
 	httpx.WriteJSON(w, 200, res)
 }
@@ -496,7 +499,7 @@ func (a *API) putCookies(global bool) http.HandlerFunc {
 			httpx.WriteErr(w, httpx.BadRequest("body too large"))
 			return
 		}
-		if !validCookiesFile(b) {
+		if !streamlink.ValidCookiesFile(b) {
 			httpx.WriteErr(w, httpx.BadRequest("not a Netscape cookies.txt file"))
 			return
 		}
@@ -612,7 +615,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		s.TwitchToken = strings.TrimSpace(*in.TwitchToken)
 	}
 	if in.PatreonSession != nil {
-		v, err := cleanPatreonSession(*in.PatreonSession)
+		v, err := streamlink.CleanPatreonSession(*in.PatreonSession)
 		if err != nil {
 			httpx.WriteErr(w, err)
 			return
@@ -658,7 +661,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.NotifyOff != nil {
 		off := []string{}
 		for _, t := range *in.NotifyOff {
-			if !validNotifyType(t) {
+			if !notify.ValidType(t) {
 				httpx.WriteErr(w, httpx.BadRequest("unknown notification type: "+t))
 				return
 			}
@@ -669,7 +672,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.GotifyURL != nil {
 		u := strings.TrimSpace(*in.GotifyURL)
 		if u != "" {
-			c, err := cleanGotifyURL(u)
+			c, err := notify.CleanGotifyURL(u)
 			if err != nil {
 				httpx.WriteErr(w, httpx.BadRequest(err.Error()))
 				return
@@ -692,7 +695,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.GotifyTypes != nil {
 		gt := []string{}
 		for _, t := range *in.GotifyTypes {
-			if !validNotifyType(t) {
+			if !notify.ValidType(t) {
 				httpx.WriteErr(w, httpx.BadRequest("unknown notification type: "+t))
 				return
 			}
@@ -737,7 +740,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.TelegramTypes != nil {
 		tt := []string{}
 		for _, ty := range *in.TelegramTypes {
-			if !validNotifyType(ty) {
+			if !notify.ValidType(ty) {
 				httpx.WriteErr(w, httpx.BadRequest("unknown notification type: "+ty))
 				return
 			}
@@ -816,7 +819,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.ChatFormats != nil {
 		cf := []string{}
 		for _, f := range *in.ChatFormats {
-			if !validChatFormat(f) {
+			if !chat.ValidFormat(f) {
 				httpx.WriteErr(w, httpx.BadRequest("unknown chat format: "+f))
 				return
 			}

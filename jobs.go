@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 	"github.com/Karatells/streamlink-studio/internal/store"
@@ -415,7 +416,7 @@ func (m *Manager) Merge(items []RecInfo, deleteSources bool, dest *string) (*Job
 			m.meta.remove(outRef)
 			return
 		}
-		chatErr := mergeChats(paths, starts, out)
+		chatErr := chat.Merge(paths, starts, out)
 		if chatErr != nil {
 			m.elog.Add(store.Channel{}, "job", "warn", "chat files could not be merged, the originals are kept: "+outName, chatErr.Error())
 		}
@@ -427,7 +428,7 @@ func (m *Manager) Merge(items []RecInfo, deleteSources bool, dest *string) (*Job
 				}
 				gone = append(gone, n)
 				if chatErr == nil {
-					removeChat(filepath.Dir(paths[i]), filepath.Base(paths[i]))
+					chat.Remove(filepath.Dir(paths[i]), filepath.Base(paths[i]))
 				}
 			}
 			m.meta.remove(gone...)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 	"github.com/Karatells/streamlink-studio/internal/i18n"
+	"github.com/Karatells/streamlink-studio/internal/notify"
 	"github.com/Karatells/streamlink-studio/internal/store"
 	"github.com/Karatells/streamlink-studio/internal/util"
 )
@@ -105,7 +106,7 @@ type Telegram struct {
 	client   *http.Client
 	base     string
 	pollWait int // long-poll seconds
-	q        chan Notification
+	q        chan notify.Notification
 	once     sync.Once
 
 	mu        sync.Mutex
@@ -129,7 +130,7 @@ func NewTelegram(m *Manager, upd *Updater) *Telegram {
 		base = "https://api.telegram.org"
 	}
 	return &Telegram{m: m, upd: upd, client: &http.Client{}, base: strings.TrimRight(base, "/"), pollWait: 25,
-		q: make(chan Notification, 64), picks: map[int64]*pickList{}, denied: map[int64]time.Time{}}
+		q: make(chan notify.Notification, 64), picks: map[int64]*pickList{}, denied: map[int64]time.Time{}}
 }
 
 // ------------------------------------------------------------ transport
@@ -381,7 +382,7 @@ func tgTypeOn(s store.Settings, typ string) bool {
 }
 
 // Enqueue is a Notifier sink; it never blocks.
-func (t *Telegram) Enqueue(n Notification) {
+func (t *Telegram) Enqueue(n notify.Notification) {
 	s := t.m.st.Settings()
 	if !s.TelegramOn || s.TelegramToken == "" || len(s.TelegramUsers) == 0 || !tgTypeOn(s, n.Type) {
 		return

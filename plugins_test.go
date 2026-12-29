@@ -9,12 +9,17 @@ import (
 
 	"github.com/Karatells/streamlink-studio/internal/eventlog"
 	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/streamlink"
+	"github.com/Karatells/streamlink-studio/plugins"
 )
 
 func TestPluginInstalledAndRefreshedAtStart(t *testing.T) {
 	a, _ := testAPI(t)
 	p := filepath.Join(a.m.sl.PluginDir(), "patreon.py")
-	want, _ := pluginFS.ReadFile("plugins/patreon.py")
+	want, err := plugins.Files.ReadFile("patreon.py")
+	if err != nil {
+		t.Fatal(err)
+	}
 	check := func(when string) {
 		if got, err := os.ReadFile(p); err != nil || string(got) != string(want) {
 			t.Fatalf("%s: plugin not in place: %v", when, err)
@@ -76,20 +81,6 @@ func TestPatreonArgsAndSecrecy(t *testing.T) {
 	}
 }
 
-func TestPatreonNames(t *testing.T) {
-	for u, want := range map[string]string{
-		"https://www.patreon.com/CheAnD":            "CheAnD",
-		"https://www.patreon.com/cw/CheAnD/home":    "CheAnD",
-		"https://patreon.com/c/CheAnD/posts":        "CheAnD",
-		"https://www.patreon.com/CheAnD/events/123": "CheAnD",
-		"https://www.patreon.com/posts/title-123":   "title-123",
-	} {
-		if got := store.StreamerFromURL(u); got != want {
-			t.Errorf("%s: %q, want %q", u, got, want)
-		}
-	}
-}
-
 // The real streamlink must accept the plugin together with the secret config
 // file, and "no access" must reach the panel as an authorization problem.
 func TestPatreonPluginWithRealStreamlink(t *testing.T) {
@@ -103,7 +94,7 @@ func TestPatreonPluginWithRealStreamlink(t *testing.T) {
 	// replace the network part only
 	p := filepath.Join(a.m.sl.PluginDir(), "patreon.py")
 	src, _ := os.ReadFile(p)
-	run := func(view, state string) CheckResult {
+	run := func(view, state string) streamlink.CheckResult {
 		stub := strings.Replace(string(src), "__plugin__ = Patreon", `
 def fake_post(self, post_id):
     assert self.get_option("session-id") == "SID"

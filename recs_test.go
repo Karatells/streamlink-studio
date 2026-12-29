@@ -15,6 +15,7 @@ import (
 	"github.com/Karatells/streamlink-studio/internal/auth"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/testkit"
 )
 
 func testAPI(t *testing.T) (*API, string) {
@@ -81,14 +82,6 @@ func TestBulkDeleteAndSave(t *testing.T) {
 	}
 }
 
-func mkVideo(t *testing.T, path, color string) {
-	out, err := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c="+color+":s=160x120:r=25:d=2",
-		"-f", "lavfi", "-i", "sine=d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path).CombinedOutput()
-	if err != nil {
-		t.Skipf("ffmpeg unavailable: %v %s", err, out)
-	}
-}
-
 func waitJob(t *testing.T, a *API, id string) Job {
 	for i := 0; i < 200; i++ {
 		for _, j := range a.m.Jobs() {
@@ -108,7 +101,7 @@ func TestMergeOrder(t *testing.T) {
 	files := map[string]time.Time{"z_old.mp4": time.Date(2026, 11, 1, 10, 0, 0, 0, time.Local), "m_mid.mp4": time.Date(2026, 11, 2, 10, 0, 0, 0, time.Local), "a_new.mp4": time.Date(2026, 11, 3, 10, 0, 0, 0, time.Local)}
 	colors := map[string]string{"z_old.mp4": "red", "m_mid.mp4": "green", "a_new.mp4": "blue"}
 	for n, ts := range files {
-		mkVideo(t, filepath.Join(rec, n), colors[n])
+		testkit.MakeVideo(t, filepath.Join(rec, n), colors[n])
 		a.m.meta.set([]string{n}, RecMeta{Streamer: "bob", Platform: "Twitch", Started: ts})
 	}
 	// client sends them in the "wrong" order; the server must order by start time
@@ -172,7 +165,7 @@ func TestMergeOrder(t *testing.T) {
 func TestMergeDeleteSources(t *testing.T) {
 	a, rec := testAPI(t)
 	for i, n := range []string{"one.mp4", "two.mp4"} {
-		mkVideo(t, filepath.Join(rec, n), "red")
+		testkit.MakeVideo(t, filepath.Join(rec, n), "red")
 		a.m.meta.set([]string{n}, RecMeta{Streamer: "bob", Started: time.Now().Add(time.Duration(i) * time.Hour)})
 	}
 	_, b := call(t, a, "POST", "/api/recordings/merge", map[string]any{"names": []string{"one.mp4", "two.mp4"}, "delete_sources": true})

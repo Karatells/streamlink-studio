@@ -1,18 +1,12 @@
-package main
+package chat
 
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
 	"math"
-	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
-
-	"github.com/Karatells/streamlink-studio/internal/httpx"
 )
 
 // Smart moments: bursts of chat activity usually mark the funny / hype parts of
@@ -25,8 +19,8 @@ const (
 	momentLead    = 8  // clip starts this long before the burst began
 	momentTail    = 10 // and ends this long after its peak
 	momentMinGap  = 45 // peaks closer than this are one moment
-	momentMaxN    = 30
-	momentDefault = 8
+	MomentMaxN    = 30
+	MomentDefault = 8
 )
 
 type Moment struct {
@@ -49,12 +43,12 @@ func sensitivityK(s string) float64 {
 	return 2
 }
 
-func detectMoments(msgs []ChatMsg, duration float64, n int, sens string) []Moment {
+func Detect(msgs []Message, duration float64, n int, sens string) []Moment {
 	if n <= 0 {
-		n = momentDefault
+		n = MomentDefault
 	}
-	if n > momentMaxN {
-		n = momentMaxN
+	if n > MomentMaxN {
+		n = MomentMaxN
 	}
 	var last float64
 	for _, m := range msgs {
@@ -129,7 +123,7 @@ func detectMoments(msgs []ChatMsg, duration float64, n int, sens string) []Momen
 }
 
 // topTokens returns the most repeated words (usually emotes like "KEKW") in a time range.
-func topTokens(msgs []ChatMsg, from, to float64, n int) []string {
+func topTokens(msgs []Message, from, to float64, n int) []string {
 	cnt := map[string]int{}
 	for _, m := range msgs {
 		if m.Offset < from || m.Offset > to || m.Kind == "event" {
@@ -162,87 +156,20 @@ func topTokens(msgs []ChatMsg, from, to float64, n int) []string {
 	return out
 }
 
-func readChatJSONL(path string) ([]ChatMsg, error) {
+func ReadJSONL(path string) ([]Message, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	var out []ChatMsg
+	var out []Message
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
-		var m ChatMsg
+		var m Message
 		if json.Unmarshal(sc.Bytes(), &m) == nil {
 			out = append(out, m)
 		}
 	}
 	return out, sc.Err()
-}
-
-// GET /api/moments?ref=<name | saved/path>&n=8&sens=low|normal|high
-func (a *API) moments(w http.ResponseWriter, r *http.Request) {
-	ref := r.URL.Query().Get("ref")
-	p, err := a.m.refPath(ref)
-	if err != nil {
-		httpx.WriteErr(w, err)
-		return
-	}
-	if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
-		httpx.WriteErr(w, httpx.NewError(404, "file not found"))
-		return
-	}
-	cp := filepath.Join(filepath.Dir(p), chatName(chatStem(filepath.Base(p)), "jsonl"))
-	if fi, err := os.Lstat(cp); err != nil || !fi.Mode().IsRegular() {
-		httpx.WriteErr(w, httpx.NewError(404, "no chat saved for this video (enable the JSONL format in the chat settings)"))
-		return
-	}
-	msgs, err := readChatJSONL(cp)
-	if err != nil {
-		httpx.WriteErr(w, err)
-		return
-	}
-	dur := a.m.probeDuration(p)
-	httpx.WriteJSON(w, 200, map[string]any{"moments": detectMoments(msgs, dur, queryInt(r, "n", momentDefault), r.URL.Query().Get("sens")),
-		"messages": len(msgs), "duration": dur})
-}
-
-// POST /api/moments/clip {ref, clips:[{start,end}], mode, dest}
-func (a *API) momentClips(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Ref   string `json:"ref"`
-		Clips []struct {
-			Start float64 `json:"start"`
-			End   float64 `json:"end"`
-		} `json:"clips"`
-		Mode string  `json:"mode"`
-		Dest *string `json:"dest"`
-	}
-	if err := httpx.ReadJSON(r, &in); err != nil {
-		httpx.WriteErr(w, err)
-		return
-	}
-	if len(in.Clips) == 0 || len(in.Clips) > momentMaxN {
-		httpx.WriteErr(w, httpx.BadRequest("choose 1-"+strconv.Itoa(momentMaxN)+" clips"))
-		return
-	}
-	jobs := []*Job{}
-	for _, c := range in.Clips {
-		label := "moment_" + clockLabel(c.Start)
-		j, err := a.m.TrimNamed(in.Ref, c.Start, c.End, in.Mode, in.Dest, label)
-		if err != nil {
-			if len(jobs) == 0 {
-				httpx.WriteErr(w, err)
-				return
-			}
-			break
-		}
-		jobs = append(jobs, j)
-	}
-	httpx.WriteJSON(w, 202, jobs)
-}
-
-func clockLabel(sec float64) string {
-	s := int(sec)
-	return fmt.Sprintf("%02d-%02d-%02d", s/3600, s%3600/60, s%60)
 }

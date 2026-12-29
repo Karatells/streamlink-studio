@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/Karatells/streamlink-studio/internal/auth"
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/testkit"
 )
 
 // resumeSite is a site with a stream that goes on while the panel restarts. The
@@ -50,11 +52,11 @@ func (s *resumeSite) live(id string, streams ...string) {
 		m["streams"].(map[string]any)[n] = map[string]any{}
 	}
 	b, _ := json.Marshal(m)
-	writeFile(s.t, s.file("check"), string(b))
+	testkit.WriteFile(s.t, s.file("check"), string(b))
 }
 
 func (s *resumeSite) offline() {
-	writeFile(s.t, s.file("check"), `{"error":"No playable streams found on this URL"}`)
+	testkit.WriteFile(s.t, s.file("check"), `{"error":"No playable streams found on this URL"}`)
 }
 
 // clip puts seconds from..to of the endless test stream into the next part.
@@ -115,7 +117,7 @@ func (s *resumeSite) unfinished() string {
 // waitDone waits until nothing is recorded or processed.
 func (s *resumeSite) waitDone() {
 	s.t.Helper()
-	waitFor(s.t, "recordings to be finished", func() bool { return s.unfinished() == "{}" })
+	testkit.WaitFor(s.t, "recordings to be finished", func() bool { return s.unfinished() == "{}" })
 }
 
 // newResumeSite has one channel that is being recorded.
@@ -142,7 +144,7 @@ func newResumeSite(t *testing.T, set func(*store.Settings), auto bool) (*resumeS
 	if err := s.a.m.StartRecording(ch.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the first part", func() bool { return s.sessions() == 1 })
+	testkit.WaitFor(t, "the first part", func() bool { return s.sessions() == 1 })
 	return s, ch.ID
 }
 
@@ -175,10 +177,10 @@ func TestRecordingContinuesAfterRestart(t *testing.T) {
 	e.Meta.Started, e.Parts[0].Time = old, old
 	s.a.m.active.put(e)
 	os.Chtimes(s.path(name), time.Now(), old.Add(4*time.Second))
-	writeFile(t, s.path(chatStem(name)+".chat.txt"), "# head\n\n[00:00:02] Ann: before\n[00:0")
-	writeFile(t, s.path(chatStem(name)+".chat.jsonl"), `{"offset":2,"kind":"msg","name":"Ann","text":"before"}`+"\n"+`{"offs`)
-	writeFile(t, s.path(chatStem(name)+".chat.srt"), "1\n00:00:02,000 --> 00:00:08,000\nAnn: before\n\n2\n00:")
-	t.Setenv("STUDIO_TWITCH_IRC", fakeIRC(t, say("Ben", time.Now().Add(2*time.Second))))
+	testkit.WriteFile(t, s.path(chat.Stem(name)+".chat.txt"), "# head\n\n[00:00:02] Ann: before\n[00:0")
+	testkit.WriteFile(t, s.path(chat.Stem(name)+".chat.jsonl"), `{"offset":2,"kind":"msg","name":"Ann","text":"before"}`+"\n"+`{"offs`)
+	testkit.WriteFile(t, s.path(chat.Stem(name)+".chat.srt"), "1\n00:00:02,000 --> 00:00:08,000\nAnn: before\n\n2\n00:")
+	t.Setenv("STUDIO_TWITCH_IRC", testkit.FakeIRC(t, say("Ben", time.Now().Add(2*time.Second))))
 	s.clip(162, 4) // 58 seconds are missing
 	s.start()
 	if !s.a.m.ActiveFile(name) {
@@ -188,18 +190,18 @@ func TestRecordingContinuesAfterRestart(t *testing.T) {
 		t.Fatalf("%s", raw)
 	}
 	s.tick()
-	waitFor(t, "the second part and its chat", func() bool { _, n := s.rec(id); return s.sessions() == 2 && n == 2 })
+	testkit.WaitFor(t, "the second part and its chat", func() bool { _, n := s.rec(id); return s.sessions() == 2 && n == 2 })
 	if n, _ := s.rec(id); n != name || size() <= first {
 		t.Fatalf("not the same file: %q %d", n, size())
 	}
-	if b := readFile(t, s.file("calls")); !strings.Contains(b, "--hls-live-edge 2") || !strings.Contains(b, "--stdout") {
+	if b := testkit.ReadFile(t, s.file("calls")); !strings.Contains(b, "--hls-live-edge 2") || !strings.Contains(b, "--stdout") {
 		t.Fatalf("the missed seconds were not asked for: %s", b)
 	}
 	if err := s.a.m.StopRecording(id); err != nil {
 		t.Fatal(err)
 	}
 	s.waitDone()
-	mp4 := chatStem(name) + ".mp4"
+	mp4 := chat.Stem(name) + ".mp4"
 	if got := s.videos(); !slices.Equal(got, []string{mp4}) {
 		t.Fatalf("files: %v", got)
 	}
@@ -208,11 +210,11 @@ func TestRecordingContinuesAfterRestart(t *testing.T) {
 		t.Fatalf("metadata: %+v", md)
 	}
 	// Ben wrote about 62 s after the start; the video has that moment 58 s earlier
-	msgs, err := readChatJSONL(s.path(chatStem(name) + ".chat.jsonl"))
+	msgs, err := chat.ReadJSONL(s.path(chat.Stem(name) + ".chat.jsonl"))
 	if err != nil || len(msgs) != 2 || msgs[0].Offset != 2 || msgs[1].Offset < 4 || msgs[1].Offset > 9 {
 		t.Fatalf("%v %+v", err, msgs)
 	}
-	txt, srt := readFile(t, s.path(chatStem(name)+".chat.txt")), readFile(t, s.path(chatStem(name)+".chat.srt"))
+	txt, srt := testkit.ReadFile(t, s.path(chat.Stem(name)+".chat.txt")), testkit.ReadFile(t, s.path(chat.Stem(name)+".chat.srt"))
 	if !strings.HasPrefix(txt, "# head\n\n[00:00:02] Ann: before\n[00:00:0") || strings.Count(txt, "\n") != 4 {
 		t.Fatalf("txt: %q", txt)
 	}
@@ -228,13 +230,13 @@ func TestRepeatedSecondsAreCutAndTSStaysTS(t *testing.T) {
 	s.clip(103, 4) // the last second once more
 	s.start()
 	s.tick()
-	waitFor(t, "the second part", func() bool { return s.sessions() == 2 })
+	testkit.WaitFor(t, "the second part", func() bool { return s.sessions() == 2 })
 	// and one more restart; the site has started its clock anew
 	s.a.m.Shutdown(10 * time.Second)
 	s.clip(0, 4)
 	s.start()
 	s.tick()
-	waitFor(t, "the third part", func() bool { return s.sessions() == 3 })
+	testkit.WaitFor(t, "the third part", func() bool { return s.sessions() == 3 })
 	s.a.m.StopRecording(id)
 	s.waitDone()
 	if got := s.videos(); !slices.Equal(got, []string{name}) {
@@ -267,7 +269,7 @@ func TestRecordingIsNotContinued(t *testing.T) {
 			e := s.a.m.active.data[n]
 			e.Ended = true
 			s.a.m.active.put(e)
-			writeFile(s.t, s.path(e.Final), "half a file")
+			testkit.WriteFile(s.t, s.path(e.Final), "half a file")
 			s.offline()
 		}, false},
 	} {
@@ -279,13 +281,13 @@ func TestRecordingIsNotContinued(t *testing.T) {
 			c.change(s, name)
 			s.start()
 			s.tick()
-			mp4 := chatStem(name) + ".mp4"
-			waitFor(t, "the old recording to be finished", func() bool {
+			mp4 := chat.Stem(name) + ".mp4"
+			testkit.WaitFor(t, "the old recording to be finished", func() bool {
 				return !strings.Contains(s.unfinished(), name) && fsutil.Exists(s.path(mp4))
 			})
 			seconds(t, s.a.m, s.path(mp4), 4)
 			if c.again {
-				waitFor(t, "a new recording", func() bool { return s.sessions() == 2 })
+				testkit.WaitFor(t, "a new recording", func() bool { return s.sessions() == 2 })
 				if n, _ := s.rec(id); n == name || n == "" {
 					t.Fatalf("recording into %q", n)
 				}
@@ -303,7 +305,7 @@ func TestResumeOffFinishesAtShutdown(t *testing.T) {
 	s, id := newResumeSite(t, func(st *store.Settings) { zero := 0; st.ResumeMinutes = &zero }, true)
 	name, _ := s.rec(id)
 	s.a.m.Shutdown(10 * time.Second)
-	if got := s.videos(); !slices.Equal(got, []string{chatStem(name) + ".mp4"}) || s.unfinished() != "{}" {
+	if got := s.videos(); !slices.Equal(got, []string{chat.Stem(name) + ".mp4"}) || s.unfinished() != "{}" {
 		t.Fatalf("%v %s", got, s.unfinished())
 	}
 }
@@ -312,10 +314,10 @@ func TestResumeTriesAgainAndCanBeStopped(t *testing.T) {
 	s, id := newResumeSite(t, nil, true)
 	name, _ := s.rec(id)
 	s.a.m.Shutdown(10 * time.Second)
-	writeFile(t, s.file("broken"), "") // the site answers the check, but gives no data yet
+	testkit.WriteFile(t, s.file("broken"), "") // the site answers the check, but gives no data yet
 	s.start()
 	s.tick()
-	waitFor(t, "the failed try", func() bool {
+	testkit.WaitFor(t, "the failed try", func() bool {
 		s.a.m.mu.Lock()
 		defer s.a.m.mu.Unlock()
 		return !fsutil.Exists(s.file("broken")) && s.a.m.waiting[id] != nil
@@ -325,7 +327,7 @@ func TestResumeTriesAgainAndCanBeStopped(t *testing.T) {
 	}
 	s.a.m.ForceCheck(id)
 	s.tick()
-	waitFor(t, "the second part", func() bool { return s.sessions() == 2 })
+	testkit.WaitFor(t, "the second part", func() bool { return s.sessions() == 2 })
 	if n, _ := s.rec(id); n != name || len(s.a.m.active.data[name].Parts) != 2 {
 		t.Fatalf("%q %+v", n, s.a.m.active.data)
 	}
@@ -352,7 +354,7 @@ func TestResumeStopsOrphanedRecorder(t *testing.T) {
 	}
 	gone := make(chan struct{})
 	go func() { c.Wait(); close(gone) }()
-	waitFor(t, "the orphan", func() bool { return s.sessions() == 2 })
+	testkit.WaitFor(t, "the orphan", func() bool { return s.sessions() == 2 })
 	stopOrphan(activeRec{URL: "https://twitch.tv/other", PID: c.Process.Pid})
 	select {
 	case <-gone:

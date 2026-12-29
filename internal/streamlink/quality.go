@@ -1,4 +1,4 @@
-package main
+package streamlink
 
 import (
 	"regexp"
@@ -125,10 +125,10 @@ type QualityChoice struct {
 	Arg  string // value for streamlink's positional STREAM argument (always has a fallback)
 }
 
-// resolveQuality turns the user's quality setting into a stream name that
+// ResolveQuality turns the user's quality setting into a stream name that
 // exists. available are the names reported by `streamlink --json` (may be empty
 // when unknown, then the setting is passed through with a "best" fallback).
-func resolveQuality(spec string, available []string) QualityChoice {
+func ResolveQuality(spec string, available []string) QualityChoice {
 	var tokens []string
 	for _, t := range strings.Split(spec, ",") {
 		if t = strings.TrimSpace(t); t != "" {
@@ -211,9 +211,9 @@ func containsSpecial(tokens []string) bool {
 	return false
 }
 
-// extremeStream names the largest (or smallest) picture on offer: what streamlink
+// ExtremeStream names the largest (or smallest) picture on offer: what streamlink
 // means by "best" and "worst". "" = unknown.
-func extremeStream(available []string, best bool) string {
+func ExtremeStream(available []string, best bool) string {
 	res := ""
 	var cur streamInfo
 	for _, s := range parseStreams(available) {
@@ -225,4 +225,25 @@ func extremeStream(available []string, best bool) string {
 		}
 	}
 	return res
+}
+
+// sortQualities orders names like 1080p60, 720p, 480p, audio_only, worst.
+func sortQualities(q []string) {
+	num := func(s string) int {
+		n := 0
+		for _, r := range s {
+			if r < '0' || r > '9' {
+				break
+			}
+			n = n*10 + int(r-'0')
+		}
+		return n
+	}
+	sort.SliceStable(q, func(i, j int) bool {
+		a, b := num(q[i]), num(q[j])
+		if a != b {
+			return a > b
+		}
+		return q[i] < q[j]
+	})
 }

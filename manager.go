@@ -14,11 +14,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Karatells/streamlink-studio/internal/chat"
 	"github.com/Karatells/streamlink-studio/internal/eventlog"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 	"github.com/Karatells/streamlink-studio/internal/metrics"
+	"github.com/Karatells/streamlink-studio/internal/notify"
 	"github.com/Karatells/streamlink-studio/internal/store"
+	"github.com/Karatells/streamlink-studio/internal/streamlink"
 	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
@@ -48,7 +51,7 @@ type Rec struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	stopped   bool
-	chat      *chatRecorder
+	chat      *chat.Recorder
 	act       activeRec // what is remembered for the next start
 	resumed   bool      // continues a recording of the previous run
 }
@@ -72,17 +75,17 @@ type Runtime struct {
 type Manager struct {
 	cfg       Config
 	st        *store.Store
-	sl        *Streamlink
+	sl        *streamlink.Client
 	mu        sync.Mutex
 	rt        map[string]*Runtime
 	jobs      []*Job
 	meta      *metaStore
-	notes     *Notifier
-	gotify    *Gotify
+	notes     *notify.Center
+	gotify    *notify.Gotify
 	enc       chan struct{} // one compression at a time
 	elog      *eventlog.Log
 	cnt       *metrics.Counters
-	extraSink func(Notification) // Telegram; set once before Run
+	extraSink func(notify.Notification) // Telegram; set once before Run
 	lib       libCache
 	thumbs    *thumbCache
 	lastTick  atomic.Int64 // unix nanos of the last poller tick (health)
@@ -98,7 +101,7 @@ type Manager struct {
 
 func NewManager(cfg Config, st *store.Store) *Manager {
 	ms := openMeta(filepath.Join(cfg.DataDir, "recordings.json"))
-	m := &Manager{cfg: cfg, st: st, sl: NewStreamlink(st, cfg.DataDir), rt: map[string]*Runtime{}, meta: ms, thumbs: newThumbCache(),
+	m := &Manager{cfg: cfg, st: st, sl: streamlink.New(st, cfg.DataDir), rt: map[string]*Runtime{}, meta: ms, thumbs: newThumbCache(),
 		active: openActive(filepath.Join(cfg.DataDir, "active.json")), waiting: map[string]*activeRec{}, quit: make(chan struct{})}
 	if cfg.SavedDir != "" {
 		_ = fsutil.EnsureDir(cfg.SavedDir)
@@ -111,17 +114,17 @@ func NewManager(cfg Config, st *store.Store) *Manager {
 		}
 		return fsutil.Exists(p)
 	})
-	m.notes = OpenNotifier(filepath.Join(cfg.DataDir, "notifications.json"), func() []string { return st.Settings().NotifyOff })
+	m.notes = notify.Open(filepath.Join(cfg.DataDir, "notifications.json"), func() []string { return st.Settings().NotifyOff })
 	m.enc = make(chan struct{}, 1)
 	m.elog = eventlog.Open(filepath.Join(cfg.DataDir, "events.json"))
-	if err := m.sl.installPlugins(); err != nil {
+	if err := m.sl.InstallPlugins(); err != nil {
 		log.Printf("cannot install streamlink plugins: %v", err)
 		m.elog.Add(store.Channel{}, "system", "error", "cannot install streamlink plugins (Patreon will not work)", err.Error())
 	}
 	m.cnt = metrics.NewCounters()
-	m.gotify = NewGotify(st.Settings)
+	m.gotify = notify.NewGotify(st.Settings)
 	m.loadActive()
-	m.notes.sink = func(n Notification) {
+	m.notes.Sink = func(n notify.Notification) {
 		m.cnt.Inc("streamlink_studio_notifications_total", "type", n.Type)
 		m.gotify.Enqueue(n)
 		if f := m.extraSink; f != nil {
@@ -221,7 +224,7 @@ func (m *Manager) tick(ctx context.Context, sem chan struct{}) {
 	}
 }
 
-func (m *Manager) applyCheck(ch store.Channel, res CheckResult) {
+func (m *Manager) applyCheck(ch store.Channel, res streamlink.CheckResult) {
 	switch {
 	case res.Live:
 		m.cnt.Inc("streamlink_studio_checks_total", "result", "live")
@@ -417,7 +420,7 @@ func (m *Manager) StartRecording(id string) error {
 		ccancel()
 	}
 	spec := m.effectiveQuality(ch)
-	choice := resolveQuality(spec, streams)
+	choice := streamlink.ResolveQuality(spec, streams)
 	log.Printf("[%s] quality %q -> %q (offered: %s)", store.StreamerName(ch), spec, choice.Arg, strings.Join(streams, ", "))
 	m.elog.Add(ch, "record", "info", fmt.Sprintf("quality %q -> %q", spec, choice.Arg), "offered: "+strings.Join(streams, ", "))
 
@@ -435,7 +438,7 @@ func (m *Manager) StartRecording(id string) error {
 
 	stream := choice.Name // "best" may be another picture size than before
 	if stream == "best" || stream == "worst" {
-		stream = extremeStream(streams, stream == "best")
+		stream = streamlink.ExtremeStream(streams, stream == "best")
 	}
 
 	// The recording of the previous run goes on in the same file.
@@ -573,7 +576,7 @@ func (m *Manager) finishRecording(ch store.Channel, rec *Rec, werr error, output
 	}
 	log.Printf("[%s] recording finished (%d bytes, err=%v)", store.StreamerName(ch), size, werr)
 	if rec.chat != nil {
-		rec.chat.stop(size > 0)
+		rec.chat.Stop(size > 0)
 	}
 	if m.keepWaiting(ch, rec, size, output) {
 		return
@@ -610,7 +613,7 @@ func (m *Manager) finishRecording(ch store.Channel, rec *Rec, werr error, output
 		msg = eventlog.Redact(msg)
 		rt.Error = msg
 		rt.Status = StatusError
-		if looksLikeAuthError(msg) {
+		if streamlink.LooksLikeAuthError(msg) {
 			rt.Status = StatusAuthError
 		}
 		failMsg = msg
@@ -662,17 +665,17 @@ func (m *Manager) chatWanted(ch store.Channel) (login string, formats []string) 
 	if len(formats) == 0 {
 		return "", nil
 	}
-	return twitchLogin(ch.URL), formats
+	return chat.TwitchLogin(ch.URL), formats
 }
 
 // startChat captures the chat next to the recording (nil = not wanted).
-func (m *Manager) startChat(ch store.Channel, rec *Rec) *chatRecorder {
+func (m *Manager) startChat(ch store.Channel, rec *Rec) *chat.Recorder {
 	login, formats := m.chatWanted(ch)
 	if login == "" {
 		return nil
 	}
-	return startChatRecorder(ChatOptions{Login: login, Streamer: store.StreamerName(ch), Start: rec.Started, Formats: formats,
-		Dir: m.cfg.RecDir, Stem: chatStem(rec.Final), Append: rec.resumed,
+	return chat.Start(chat.Options{Login: login, Streamer: store.StreamerName(ch), Start: rec.Started, Formats: formats,
+		Dir: m.cfg.RecDir, Stem: chat.Stem(rec.Final), Append: rec.resumed,
 		OnMessage: func() { m.cnt.Inc("streamlink_studio_chat_messages_total") },
 		Log:       func(level, msg, detail string) { m.elog.Add(ch, "chat", level, msg, detail) }})
 }
