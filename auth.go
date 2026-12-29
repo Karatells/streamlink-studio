@@ -230,7 +230,7 @@ func (a *Auth) credsOK(u, p string) bool {
 // publicPath lists what the login page needs; everything else requires a session.
 func publicPath(p string) bool {
 	switch p {
-	case "/healthz", "/login.html", "/login.js", "/style.css", "/languages.config.js",
+	case "/healthz", "/login.html", "/login.js", "/theme.js", "/style.css", "/languages.config.js",
 		"/manifest.webmanifest", "/sw.js", "/pwa.js",
 		"/api/login", "/api/logout", "/api/auth/status":
 		return true

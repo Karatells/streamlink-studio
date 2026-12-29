@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" data-theme="night">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f111a">
+  <meta name="theme-color" data-from="--bg" content="#0f111a">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="pwa/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,13 +15,7 @@
   <link rel="icon" href="pwa/icon.svg" type="image/svg+xml">
   <link rel="icon" href="pwa/icon-192.png" type="image/png" sizes="192x192">
   <link rel="stylesheet" href="style.css">
-  <script>
-    (function () {
-      var t = localStorage.getItem('theme') || 'dark';
-      var dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-      document.documentElement.classList.toggle('dark', dark);
-    })();
-  </script>
+  <script src="theme.js"></script>
 </head>
 <body class="login">
   <main>

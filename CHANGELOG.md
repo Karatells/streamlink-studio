@@ -11,6 +11,7 @@ A new panel: every screen was redesigned for phones, tablets and computers.
 - **Activity**: processing and events on one page, with progress and time left
 - **Recordings survive a restart**: after an update, a crash or a reboot a recording goes on in the same file, together with its chat, if the stream is still on (within 5 minutes, adjustable)
 - **Settings**: 9 sections instead of 11 tabs, one bar for unsaved changes, one table for all notifications
+- **Themes**: four dark and four light ones; "As in the system" uses the dark and the light theme you choose
 - New icons everywhere: [Phosphor Icons](https://phosphoricons.com)
 - A separate Patreon `session_id` can be set for a channel
 - Any video can be renamed

@@ -2,7 +2,7 @@
    sections is a page of its own (#/settings). */
 import { languages } from '../languages.config.js';
 import { installState, promptInstall, onInstallChange, clearAppCache } from '../pwa.js';
-import { $, $$, esc, t, te, api, toast, guard, ic, duo, emptyBox, btn, field, select, toggle, pair, card, bar, secret, saveBar, mayLeave, clearDirty, ask, THEMES, theme, applyTheme, lang, setLang, fmtSize, fmtSpan, fmtWhen, platformName, state, settings, setSettings, saveSettings, refresh } from './core.js';
+import { $, $$, esc, t, te, api, toast, guard, ic, duo, emptyBox, btn, field, select, toggle, pair, heading, card, bar, secret, saveBar, mayLeave, clearDirty, ask, lang, setLang, fmtSize, fmtSpan, fmtWhen, platformName, state, settings, setSettings, saveSettings, refresh } from './core.js';
 import { qualityField, wireQuality } from './channels.js';
 import { codecs, levels, heights, deleteForever } from './dialogs.js';
 import { EVENTS } from './activity.js';
@@ -162,9 +162,21 @@ const PAGES = {
   },
 
   app(el, alive) {
-    el.innerHTML = card('', pair(select(t('app_lang'), 'ui-lang', langs(), lang), select(t('app_theme'), 'ui-theme', THEMES.map((k) => [k, t('theme_' + k)]), theme()))) + card(['app', t('pwa_title')], `<p class="muted">${te('pwa_hint')}</p><div id="pwa"></div>`);
+    el.innerHTML = card('', select(t('app_lang'), 'ui-lang', langs(), lang)) + '<section class="card" id="themes"></section>' + card(['app', t('pwa_title')], `<p class="muted">${te('pwa_hint')}</p><div id="pwa"></div>`);
     $('#ui-lang').onchange = async (e) => { await setLang(e.target.value); await refresh(true); };
-    $('#ui-theme').onchange = (e) => { localStorage.setItem('theme', e.target.value); applyTheme(); };
+    const { Theme } = window;
+    const themes = () => {
+      const auto = Theme.auto(), on = auto ? [Theme.pick('dark'), Theme.pick('light')] : [Theme.current()];
+      const tile = (k) => `<label class="theme"><input type="radio" name="${auto ? Theme.kind(k) : 'theme'}" value="${k}" ${on.includes(k) ? 'checked' : ''}>
+        <span class="theme-p" data-theme="${k}" aria-hidden="true"><i></i><span><b></b><em></em><u></u></span></span><span>${te('theme_' + k)}</span></label>`;
+      $('#themes').innerHTML = heading(['look', t('app_theme')]) + toggle(t('theme_auto'), 'id="th-auto"', auto, t('theme_auto_h'))
+        + ['dark', 'light'].map((g) => `<fieldset class="themes"><legend>${te((auto ? 'theme_when_' : 'theme_group_') + g)}</legend>${Theme[g].map(tile).join('')}</fieldset>`).join('');
+    };
+    themes();
+    $('#themes').onchange = (e) => {
+      if (e.target.id !== 'th-auto') { Theme.choose(e.target.value); return; }
+      Theme.setAuto(e.target.checked); themes(); $('#th-auto').focus();
+    };
     const pwa = () => {
       const st = installState(), box = $('#pwa');
       if (!box) return;

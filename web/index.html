@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" data-theme="night">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,14 +14,7 @@
   <link rel="icon" href="pwa/icon.svg" type="image/svg+xml">
   <link rel="icon" href="pwa/icon-192.png" type="image/png" sizes="192x192">
   <link rel="stylesheet" href="style.css">
-  <script>
-    // apply the saved theme before first paint (no flash)
-    (function () {
-      var t = localStorage.getItem('theme') || 'dark';
-      var dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-      document.documentElement.classList.toggle('dark', dark);
-    })();
-  </script>
+  <script src="theme.js"></script>
 </head>
 <body>
   <header class="top">

@@ -1,6 +1,6 @@
 /* Starts the panel: header, navigation, periodic refresh, routes. The screens are in ui/. */
 import { registerSW, installState, promptInstall, onInstallChange } from './pwa.js';
-import { $, t, te, api, toast, duo, btn, link, applyTheme, setLang, state, setState, setSettings, setRefresh, mayLeave, clearDirty, closeDialogs } from './ui/core.js';
+import { $, t, te, api, toast, duo, btn, link, setLang, state, setState, setSettings, setRefresh, mayLeave, clearDirty, closeDialogs } from './ui/core.js';
 import { channelsView, channelView } from './ui/channels.js';
 import { libraryView } from './ui/library.js';
 import { videoView } from './ui/video.js';
@@ -107,7 +107,6 @@ window.addEventListener('hashchange', () => {
 (async function init() {
   registerSW();
   onInstallChange(renderBanners);
-  applyTheme();
   try {
     const a = await (await fetch('api/auth/status')).json();
     opt.auth = a.auth_required;

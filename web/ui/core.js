@@ -1,4 +1,4 @@
-/* Shared by every screen: formatting, requests, translations, theme, dialogs, forms. */
+/* Shared by every screen: formatting, requests, translations, dialogs, forms. */
 import { languages, defaultLanguage } from '../languages.config.js';
 import { LINE, DUO, FILL } from './icons.js';
 
@@ -132,17 +132,6 @@ export function avatar(name, platform) {
   if (file) return `<img class="ava" src="icons/${enc(file)}" alt="${esc(platformName(n))}">`;
   return `<span class="ava" style="--h:${HUE[n] ?? hash(name || n)}" aria-hidden="true">${esc([...(name || n || '?')][0].toUpperCase())}</span>`;
 }
-
-/* -------------------------------------------------------------- theme */
-export const THEMES = ['dark', 'light', 'auto'];
-export const theme = () => localStorage.getItem('theme') || 'dark';
-export function applyTheme() {
-  const dark = theme() === 'dark' || (theme() === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.classList.toggle('dark', dark);
-  const mt = $('meta[name=theme-color]');
-  if (mt) mt.content = dark ? '#181b27' : '#ffffff';
-}
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
 /* -------------------------------------------------------------- state */
 export let state = { channels: [], active: [], jobs: [], counts: {}, update: { available: false } };

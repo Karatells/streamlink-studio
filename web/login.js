@@ -31,16 +31,6 @@ async function setLang(code) {
   translate();
 }
 
-/* theme (chosen in the panel, same storage key) */
-function applyTheme() {
-  const th = localStorage.getItem('theme') || 'dark';
-  const dark = th === 'dark' || (th === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.classList.toggle('dark', dark);
-  const mt = document.querySelector('meta[name=theme-color]');
-  if (mt) mt.content = dark ? '#0f111a' : '#f4f5f9';
-}
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
-
 /* show / hide password */
 function setEye(show) {
   $('#p').type = show ? 'text' : 'password';
@@ -93,7 +83,6 @@ async function submit(e) {
     if (!a.auth_required || a.authenticated) { location.replace('./'); return; }
   } catch { /* show the form anyway */ }
 
-  applyTheme();
   fallback = await loadLocale(defaultLanguage);
   const sel = $('#lang');
   sel.innerHTML = languages.map((l) => `<option value="${l.code}">${l.name}</option>`).join('');
