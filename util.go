@@ -289,7 +289,10 @@ type httpError struct {
 }
 
 func (e *httpError) Error() string { return e.msg }
-func errBad(msg string) error      { return &httpError{400, msg} }
+func errBad(msg string) error      { return httpErr(400, msg) }
+
+// httpErr is an error with the HTTP status the API answers with.
+func httpErr(code int, msg string) error { return &httpError{code, msg} }
 
 // writeFileAtomic replaces a file in one step: a crash leaves the old or the new one.
 func writeFileAtomic(path string, b []byte) error {

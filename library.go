@@ -34,8 +34,8 @@ type LibItem struct {
 
 const libraryMax = 20000
 
-func (a *API) buildLibrary() []LibItem {
-	m := a.m
+// Library lists every video and file on disk.
+func (m *Manager) Library() []LibItem {
 	s := m.st.Settings()
 	metas := m.meta.snapshot()
 	out := []LibItem{}
@@ -48,7 +48,7 @@ func (a *API) buildLibrary() []LibItem {
 		}
 		return false
 	}
-	for _, r := range a.listRecordings() {
+	for _, r := range m.ListRecordings() {
 		it := LibItem{Ref: r.Name, Name: r.Name, Media: true, Size: r.Size, Started: r.Started, Streamer: r.Streamer, Platform: r.Platform,
 			Title: r.Title, Quality: metas[r.Name].Quality, Ext: r.Ext, Recording: r.Recording, Busy: busy(r.Name), Chat: r.Chat}
 		if s.RetainAuto && s.RetainDays > 0 && !r.Recording {
@@ -111,7 +111,7 @@ func (a *API) library(w http.ResponseWriter, r *http.Request) {
 	for _, t := range trash {
 		tsize += t.Size
 	}
-	writeJSON(w, 200, map[string]any{"items": a.buildLibrary(), "folders": a.m.SavedTree(),
+	writeJSON(w, 200, map[string]any{"items": a.m.Library(), "folders": a.m.SavedTree(),
 		"trash": map[string]any{"count": len(trash), "size": tsize}, "disk": statDisk(a.m.cfg.RecDir)})
 }
 
@@ -148,7 +148,7 @@ func (a *API) activity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
-		writeErr(w, &httpError{404, "file not found"})
+		writeErr(w, httpErr(404, "file not found"))
 		return
 	}
 	n := min(max(queryInt(r, "bins", 96), 10), 400)

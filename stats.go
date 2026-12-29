@@ -104,20 +104,20 @@ func topGroups(m map[string]*groupStat, limit int) []groupStat {
 	return out
 }
 
-// buildStats gathers disk, library and system numbers for the Statistics tab.
-func (a *API) buildStats() map[string]any {
-	recs := a.listRecordings()
+// Stats gathers disk, library and system numbers for the Statistics tab.
+func (m *Manager) Stats() map[string]any {
+	recs := m.ListRecordings()
 	var total, savedSize int64
 	var savedCount, recording int
 	streamers, platforms := map[string]*groupStat{}, map[string]*groupStat{}
-	add := func(m map[string]*groupStat, key string, size int64) {
+	add := func(to map[string]*groupStat, key string, size int64) {
 		if key == "" {
 			key = "—"
 		}
-		g := m[key]
+		g := to[key]
 		if g == nil {
 			g = &groupStat{Name: key}
-			m[key] = g
+			to[key] = g
 		}
 		g.Count++
 		g.Size += size
@@ -162,19 +162,19 @@ func (a *API) buildStats() map[string]any {
 		bigs = append(bigs, big{r.Name, r.Streamer, r.Size})
 	}
 
-	lib := a.m.library()
+	lib := m.library()
 	savedCount, savedSize = lib.saved, lib.savedBytes
 
 	// the app's own files (database, sessions, cookies, ...), without the recordings
-	dataSize := dirSize(a.m.cfg.DataDir)
-	if strings.HasPrefix(a.m.cfg.RecDir, a.m.cfg.DataDir) {
-		dataSize -= dirSize(a.m.cfg.RecDir)
+	dataSize := dirSize(m.cfg.DataDir)
+	if strings.HasPrefix(m.cfg.RecDir, m.cfg.DataDir) {
+		dataSize -= dirSize(m.cfg.RecDir)
 	}
-	if strings.HasPrefix(a.m.cfg.SavedDir, a.m.cfg.DataDir) {
+	if strings.HasPrefix(m.cfg.SavedDir, m.cfg.DataDir) {
 		dataSize -= savedSize
 	}
 
-	disk := statDisk(a.m.cfg.RecDir)
+	disk := statDisk(m.cfg.RecDir)
 	// days until the disk is full at the pace of the last 7 days (0 = unknown)
 	var daysLeft float64
 	if disk != nil && week > 0 {
@@ -184,8 +184,8 @@ func (a *API) buildStats() map[string]any {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	active := 0
-	for _, c := range a.m.st.Channels() {
-		if v := a.view(c); v.Status == StatusRecording {
+	for _, c := range m.st.Channels() {
+		if v := m.View(c); v.Status == StatusRecording {
 			active++
 		}
 	}
@@ -193,7 +193,7 @@ func (a *API) buildStats() map[string]any {
 		"disk": disk,
 		"library": map[string]any{
 			"count": len(recs), "size": total, "saved_count": savedCount, "saved_size": savedSize,
-			"recording_now": recording, "recordings_dir": a.m.cfg.RecDir,
+			"recording_now": recording, "recordings_dir": m.cfg.RecDir,
 			"data_size": dataSize,
 		},
 		"streamers": topGroups(streamers, 8),
@@ -202,7 +202,7 @@ func (a *API) buildStats() map[string]any {
 		"largest":   bigs,
 		"days_left": daysLeft,
 		"week_size": week,
-		"channels":  map[string]int{"total": len(a.m.st.Channels()), "recording": active},
+		"channels":  map[string]int{"total": len(m.st.Channels()), "recording": active},
 		"system": map[string]any{
 			"uptime_app": int64(time.Since(processStart).Seconds()), "uptime_host": int64(readProcFloat("/proc/uptime")),
 			"load1": readProcFloat("/proc/loadavg"), "cpus": runtime.NumCPU(),
@@ -211,6 +211,6 @@ func (a *API) buildStats() map[string]any {
 	}
 }
 
-func (a *API) stats(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.buildStats()) }
+func (a *API) stats(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.m.Stats()) }
 
 func ymdGo(t time.Time) string { return t.Local().Format("2006-01-02") }

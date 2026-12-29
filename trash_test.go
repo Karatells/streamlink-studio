@@ -213,11 +213,11 @@ func TestChannelPatreonSession(t *testing.T) {
 	s.PatreonSession = "global"
 	a.m.st.SetSettings(s)
 	ch := Channel{Plugin: "patreon"}
-	if a.m.patreonSession(ch) != "global" {
+	if a.m.sl.PatreonSession(ch) != "global" {
 		t.Fatal("global session not used")
 	}
 	own := "session_id=own_value-1"
-	if err := applyInput(&ch, ChannelInput{PatreonSession: &own}); err != nil || a.m.patreonSession(ch) != "own_value-1" {
+	if err := applyInput(&ch, ChannelInput{PatreonSession: &own}); err != nil || a.m.sl.PatreonSession(ch) != "own_value-1" {
 		t.Fatal("own session not used", err, ch.PatreonSession)
 	}
 }

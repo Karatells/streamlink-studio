@@ -90,7 +90,8 @@ type pickList struct {
 }
 
 type Telegram struct {
-	a        *API
+	m        *Manager
+	upd      *Updater
 	client   *http.Client
 	base     string
 	pollWait int // long-poll seconds
@@ -112,12 +113,12 @@ type Telegram struct {
 	noWidget  bool // the API rejected widget_query in allowed_updates
 }
 
-func NewTelegram(a *API) *Telegram {
+func NewTelegram(m *Manager, upd *Updater) *Telegram {
 	base := os.Getenv("STUDIO_TELEGRAM_API")
 	if base == "" {
 		base = "https://api.telegram.org"
 	}
-	return &Telegram{a: a, client: &http.Client{}, base: strings.TrimRight(base, "/"), pollWait: 25,
+	return &Telegram{m: m, upd: upd, client: &http.Client{}, base: strings.TrimRight(base, "/"), pollWait: 25,
 		q: make(chan Notification, 64), picks: map[int64]*pickList{}, denied: map[int64]time.Time{}}
 }
 
@@ -209,7 +210,7 @@ func (t *Telegram) Run(ctx context.Context) {
 	var offset int64
 	synced := ""
 	for ctx.Err() == nil {
-		s := t.a.m.st.Settings()
+		s := t.m.st.Settings()
 		if !s.TelegramOn || s.TelegramToken == "" {
 			synced = ""
 			sleepCtx(ctx, 3*time.Second)
@@ -288,7 +289,7 @@ func (t *Telegram) allowedUpdates() []string {
 func (t *Telegram) safeHandle(u tgUpdate) {
 	defer func() {
 		if r := recover(); r != nil {
-			t.a.m.elog.Add(Channel{}, "system", "error", "telegram handler crashed", fmt.Sprint(r))
+			t.m.elog.Add(Channel{}, "system", "error", "telegram handler crashed", fmt.Sprint(r))
 		}
 	}()
 	t.handle(u)
@@ -296,7 +297,7 @@ func (t *Telegram) safeHandle(u tgUpdate) {
 
 // ------------------------------------------------------------ sending
 
-func (t *Telegram) token() string { return t.a.m.st.Settings().TelegramToken }
+func (t *Telegram) token() string { return t.m.st.Settings().TelegramToken }
 
 func (t *Telegram) send(chat int64, text string, k kbd) error {
 	if len(text) > 4000 {
@@ -378,7 +379,7 @@ func tgTypeOn(s Settings, typ string) bool {
 
 // Enqueue is a Notifier sink; it never blocks.
 func (t *Telegram) Enqueue(n Notification) {
-	s := t.a.m.st.Settings()
+	s := t.m.st.Settings()
 	if !s.TelegramOn || s.TelegramToken == "" || len(s.TelegramUsers) == 0 || !tgTypeOn(s, n.Type) {
 		return
 	}
@@ -394,15 +395,15 @@ var notifEmoji = map[string]string{"stream_live": "🔴", "stream_ended": "⏹",
 
 func (t *Telegram) worker() {
 	for n := range t.q {
-		s := t.a.m.st.Settings()
+		s := t.m.st.Settings()
 		if !s.TelegramOn || s.TelegramToken == "" {
 			continue
 		}
-		title, msg := locs.Notification(s.TelegramLang, n)
+		title, msg := n.Text(s.TelegramLang)
 		text := notifEmoji[n.Type] + " <b>" + html.EscapeString(title) + "</b>\n" + html.EscapeString(msg)
 		var k kbd
 		if n.Type == "stream_live" {
-			if ch, ok := t.a.m.st.Channel(n.Params["channel_id"]); ok {
+			if ch, ok := t.m.st.Channel(n.Params["channel_id"]); ok {
 				var row []tgBtn
 				if s.TelegramControl && n.Params["recording"] == "" {
 					row = append(row, tgBtn{T: locs.Tr(s.TelegramLang, "tg_btn_record"), D: "rec:" + ch.ID})
@@ -436,6 +437,31 @@ func (t *Telegram) Status() map[string]any {
 	return out
 }
 
+// Test checks the token and greets every allowed user.
+func (t *Telegram) Test(ctx context.Context, s Settings) (map[string]any, error) {
+	name, err := t.me(ctx, s.TelegramToken)
+	if err != nil {
+		t.record(err)
+		return nil, err
+	}
+	t.mu.Lock()
+	t.username = name
+	t.mu.Unlock()
+	t.record(nil)
+	res := map[string]any{"ok": true, "username": name}
+	sentTo, failedTo := []int64{}, []int64{}
+	for _, uid := range s.TelegramUsers {
+		p := map[string]any{"chat_id": uid, "parse_mode": "HTML", "text": "✅ " + html.EscapeString(locs.Tr(s.TelegramLang, "tg_test_msg"))}
+		if t.call(ctx, s.TelegramToken, "sendMessage", p, nil, 15*time.Second) == nil {
+			sentTo = append(sentTo, uid)
+		} else {
+			failedTo = append(failedTo, uid)
+		}
+	}
+	res["sent_to"], res["failed_to"] = sentTo, failedTo
+	return res, nil
+}
+
 func (a *API) telegramStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, a.tg.Status())
 }
@@ -461,26 +487,10 @@ func (a *API) telegramTest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errBad("that does not look like a Telegram bot token (123456:ABC...)"))
 		return
 	}
-	name, err := a.tg.me(r.Context(), s.TelegramToken)
+	res, err := a.tg.Test(r.Context(), s)
 	if err != nil {
-		a.tg.record(err)
-		writeErr(w, &httpError{502, err.Error()})
+		writeErr(w, httpErr(502, err.Error()))
 		return
 	}
-	a.tg.mu.Lock()
-	a.tg.username = name
-	a.tg.mu.Unlock()
-	a.tg.record(nil)
-	res := map[string]any{"ok": true, "username": name}
-	sentTo, failedTo := []int64{}, []int64{}
-	for _, uid := range s.TelegramUsers {
-		p := map[string]any{"chat_id": uid, "parse_mode": "HTML", "text": "✅ " + html.EscapeString(locs.Tr(s.TelegramLang, "tg_test_msg"))}
-		if a.tg.call(r.Context(), s.TelegramToken, "sendMessage", p, nil, 15*time.Second) == nil {
-			sentTo = append(sentTo, uid)
-		} else {
-			failedTo = append(failedTo, uid)
-		}
-	}
-	res["sent_to"], res["failed_to"] = sentTo, failedTo
 	writeJSON(w, 200, res)
 }

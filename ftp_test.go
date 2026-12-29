@@ -27,7 +27,7 @@ func startFTP(t *testing.T, mod func(*Settings)) (*API, string) {
 	if err := a.m.st.SetSettings(s); err != nil {
 		t.Fatal(err)
 	}
-	a.ftp = NewFTP(a)
+	a.ftp = NewFTP(a.m)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); a.ftp.stop() })
 	a.ftp.reconcile(ctx)

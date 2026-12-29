@@ -1,13 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,21 +62,10 @@ type Runtime struct {
 	rec       *Rec
 }
 
-type CheckResult struct {
-	Live      bool     `json:"live"`
-	Plugin    string   `json:"plugin"`
-	Streams   []string `json:"streams"`
-	Title     string   `json:"title"`
-	StreamID  string   `json:"stream_id,omitempty"`
-	Error     string   `json:"error"`
-	AuthError bool     `json:"auth_error"`
-	Requested string   `json:"requested,omitempty"` // quality setting of the channel
-	Resolved  string   `json:"resolved,omitempty"`  // stream that would actually be recorded
-}
-
 type Manager struct {
 	cfg       Config
 	st        *Store
+	sl        *Streamlink
 	mu        sync.Mutex
 	rt        map[string]*Runtime
 	jobs      []*Job
@@ -106,7 +91,7 @@ type Manager struct {
 
 func NewManager(cfg Config, st *Store) *Manager {
 	ms := openMeta(filepath.Join(cfg.DataDir, "recordings.json"))
-	m := &Manager{cfg: cfg, st: st, rt: map[string]*Runtime{}, meta: ms, thumbs: newThumbCache(),
+	m := &Manager{cfg: cfg, st: st, sl: NewStreamlink(st, cfg.DataDir), rt: map[string]*Runtime{}, meta: ms, thumbs: newThumbCache(),
 		active: openActive(filepath.Join(cfg.DataDir, "active.json")), waiting: map[string]*activeRec{}, quit: make(chan struct{})}
 	if cfg.SavedDir != "" {
 		_ = ensureDir(cfg.SavedDir)
@@ -122,7 +107,7 @@ func NewManager(cfg Config, st *Store) *Manager {
 	m.notes = OpenNotifier(filepath.Join(cfg.DataDir, "notifications.json"), func() []string { return st.Settings().NotifyOff })
 	m.enc = make(chan struct{}, 1)
 	m.elog = OpenEventLog(filepath.Join(cfg.DataDir, "events.json"))
-	if err := m.installPlugins(); err != nil {
+	if err := m.sl.installPlugins(); err != nil {
 		log.Printf("cannot install streamlink plugins: %v", err)
 		m.elog.Add(Channel{}, "system", "error", "cannot install streamlink plugins (Patreon will not work)", err.Error())
 	}
@@ -137,16 +122,6 @@ func NewManager(cfg Config, st *Store) *Manager {
 		}
 	}
 	return m
-}
-
-func (m *Manager) streamlinkBin() string {
-	if s := m.st.Settings().StreamlinkBin; s != "" {
-		return s
-	}
-	if e := os.Getenv("STREAMLINK_BIN"); e != "" {
-		return e
-	}
-	return "streamlink"
 }
 
 func (m *Manager) ffmpegBin() string {
@@ -233,7 +208,7 @@ func (m *Manager) tick(ctx context.Context, sem chan struct{}) {
 			case <-ctx.Done():
 				return
 			}
-			res := m.check(ctx, ch)
+			res := m.sl.Check(ctx, ch)
 			m.applyCheck(ch, res)
 		}(ch)
 	}
@@ -351,6 +326,28 @@ func boolStr(b bool) string {
 	return ""
 }
 
+// ChannelState is what the poller knows about a channel right now.
+type ChannelState struct {
+	Status    string
+	LastCheck time.Time
+	Since     time.Time // start of the running recording (zero = none)
+}
+
+// States returns the state of every channel that was seen by the poller, by ID.
+func (m *Manager) States() map[string]ChannelState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]ChannelState, len(m.rt))
+	for id, rt := range m.rt {
+		st := ChannelState{Status: rt.Status, LastCheck: rt.LastCheck}
+		if rt.rec != nil {
+			st.Since = rt.rec.Started
+		}
+		out[id] = st
+	}
+	return out
+}
+
 // ForceCheck makes the poller re-check the channel on its next tick.
 func (m *Manager) ForceCheck(id string) {
 	m.mu.Lock()
@@ -358,221 +355,6 @@ func (m *Manager) ForceCheck(id string) {
 	if rt := m.rt[id]; rt != nil && !rt.checking {
 		rt.LastCheck = time.Time{}
 	}
-}
-
-// -------------------------------------------------------- streamlink args
-
-var authHints = []string{"401", "403", "unauthorized", "forbidden", "login", "log in", "sign in",
-	"authenticat", "oauth", "token", "members-only", "members only", "subscriber", "age-restricted", "age restricted", "no access"}
-
-func looksLikeAuthError(s string) bool {
-	s = strings.ToLower(s)
-	for _, h := range authHints {
-		if strings.Contains(s, h) {
-			return true
-		}
-	}
-	return false
-}
-
-func oneLine(s string) string {
-	return strings.NewReplacer("\r", "", "\n", "").Replace(s)
-}
-
-// authActive reports whether any credential will be used for the channel.
-func (m *Manager) authActive(ch Channel) bool {
-	st := m.st.Settings()
-	plugin := ch.Plugin
-	if plugin == "" {
-		plugin = detectPlatform(ch.URL)
-	}
-	if plugin == "patreon" {
-		return m.patreonSession(ch) != ""
-	}
-	if ch.HasCookies || st.HasCookies || ch.Email != "" {
-		return true
-	}
-	if plugin == "twitch" {
-		return ch.OAuthToken != "" && ch.AuthMode == "custom" || st.TwitchToken != "" && ch.AuthMode != "custom"
-	}
-	return false
-}
-
-// buildArgs returns the streamlink options for a channel. Secrets (tokens,
-// cookies, passwords, proxy credentials) go into a private temporary config
-// file passed with --config so they do not show up in the process list.
-func (m *Manager) buildArgs(ch Channel) ([]string, func(), error) {
-	st := m.st.Settings()
-	noop := func() {}
-	plugin := ch.Plugin
-	if plugin == "" {
-		plugin = detectPlatform(ch.URL)
-	}
-	var args, secret []string
-
-	proxy := ch.Proxy
-	if proxy == "" {
-		proxy = st.Proxy
-	}
-	if proxy != "" {
-		secret = append(secret, "http-proxy="+proxy)
-	}
-	for _, line := range strings.Split(ch.Headers, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		if !strings.Contains(line, "=") { // allow "Name: value"
-			if i := strings.Index(line, ":"); i > 0 {
-				line = strings.TrimSpace(line[:i]) + "=" + strings.TrimSpace(line[i+1:])
-			} else {
-				continue
-			}
-		}
-		secret = append(secret, "http-header="+line)
-	}
-
-	if plugin == "twitch" {
-		tok := st.TwitchToken
-		if ch.AuthMode == "custom" {
-			tok = ch.OAuthToken
-		}
-		if tok != "" {
-			secret = append(secret, "twitch-api-header=Authorization=OAuth "+tok)
-		}
-		if ch.DisableAds {
-			args = append(args, "--twitch-disable-ads")
-		}
-		if ch.LowLatency {
-			args = append(args, "--twitch-low-latency")
-		}
-	}
-
-	if plugin == "patreon" { // our own plugin, see plugins.go
-		args = append(args, "--plugin-dir", m.pluginDir())
-		if sid := m.patreonSession(ch); sid != "" {
-			secret = append(secret, "patreon-session-id="+sid)
-		}
-	}
-
-	// Cookies: streamlink has no cookies.txt option, so the Netscape file is
-	// converted to --http-cookie entries (only those matching the host).
-	// Not for Patreon: these cookies go to every host, and session_id must not
-	// reach the video CDN (the plugin sends it to patreon.com only).
-	cpath := ""
-	if plugin == "patreon" {
-		// handled above
-	} else if ch.HasCookies {
-		cpath = cookiePath(m.cfg.DataDir, ch.ID)
-	} else if st.HasCookies {
-		cpath = cookiePath(m.cfg.DataDir, "global")
-	}
-	if cpath != "" {
-		host := ""
-		if u, err := url.Parse(ch.URL); err == nil {
-			host = u.Hostname()
-		}
-		if cs, err := parseNetscapeCookies(cpath, host); err == nil {
-			for _, c := range cs {
-				secret = append(secret, "http-cookie="+c.Name+"="+c.Value)
-			}
-		}
-	}
-
-	if ch.Email != "" && plugin != "" && plugin != "patreon" { // the Patreon plugin has no such options
-		secret = append(secret, plugin+"-email="+ch.Email)
-		if ch.Password != "" {
-			secret = append(secret, plugin+"-password="+ch.Password)
-		}
-	}
-	args = append(args, strings.Fields(ch.ExtraArgs)...)
-
-	if len(secret) == 0 {
-		return args, noop, nil
-	}
-	tmpDir := filepath.Join(m.cfg.DataDir, "tmp")
-	if err := ensureDir(tmpDir); err != nil {
-		return nil, noop, err
-	}
-	f, err := os.CreateTemp(tmpDir, "run-*.conf")
-	if err != nil {
-		return nil, noop, err
-	}
-	_ = f.Chmod(0o600)
-	for _, l := range secret {
-		fmt.Fprintln(f, oneLine(l))
-	}
-	f.Close()
-	cleanup := func() { _ = os.Remove(f.Name()) }
-	return append([]string{"--config", f.Name()}, args...), cleanup, nil
-}
-
-// ------------------------------------------------------------------ check
-
-// check asks streamlink whether the channel is live (streamlink --json).
-func (m *Manager) check(ctx context.Context, ch Channel) CheckResult {
-	args, cleanup, err := m.buildArgs(ch)
-	defer cleanup()
-	if err != nil {
-		return CheckResult{Error: err.Error()}
-	}
-	cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-	full := append([]string{"--json"}, args...)
-	full = append(full, ch.URL)
-	cmd := exec.CommandContext(cctx, m.streamlinkBin(), full...)
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	runErr := cmd.Run()
-	if errors.Is(runErr, exec.ErrNotFound) {
-		return CheckResult{Error: "streamlink not found (install it or set STREAMLINK_BIN)"}
-	}
-	var j struct {
-		Plugin   string                     `json:"plugin"`
-		Error    string                     `json:"error"`
-		Streams  map[string]json.RawMessage `json:"streams"`
-		Metadata struct {
-			Title  string `json:"title"`
-			Author string `json:"author"`
-			ID     any    `json:"id"`
-		} `json:"metadata"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &j); err != nil {
-		msg := lastLine(errb.String())
-		if msg == "" && runErr != nil {
-			msg = runErr.Error()
-		}
-		if msg == "" {
-			msg = "unexpected streamlink output"
-		}
-		msg = redactSecrets(msg) // argument errors quote the options, secrets included
-		return CheckResult{Error: msg, AuthError: looksLikeAuthError(msg)}
-	}
-	res := CheckResult{Plugin: j.Plugin, Title: j.Metadata.Title}
-	if j.Metadata.ID != nil {
-		res.StreamID = fmt.Sprint(j.Metadata.ID)
-	}
-	for name := range j.Streams {
-		switch name {
-		case "best", "worst", "best-unfiltered", "worst-unfiltered":
-		default:
-			res.Streams = append(res.Streams, name)
-		}
-	}
-	sortQualities(res.Streams)
-	if len(j.Streams) > 0 {
-		res.Live = true
-		return res
-	}
-	if j.Error != "" {
-		low := strings.ToLower(j.Error)
-		if strings.Contains(low, "no playable streams") {
-			return res // simply offline
-		}
-		res.Error = j.Error
-		res.AuthError = looksLikeAuthError(j.Error)
-	}
-	return res
 }
 
 // -------------------------------------------------------------- recording
@@ -591,17 +373,17 @@ func (m *Manager) effectiveQuality(ch Channel) string {
 func (m *Manager) StartRecording(id string) error {
 	ch, ok := m.st.Channel(id)
 	if !ok {
-		return &httpError{404, "channel not found"}
+		return httpErr(404, "channel not found")
 	}
 	m.mu.Lock()
 	rt := m.rtLocked(id)
 	if rt.rec != nil || rt.starting {
 		m.mu.Unlock()
-		return &httpError{409, "already recording"}
+		return httpErr(409, "already recording")
 	}
 	if m.quitting() {
 		m.mu.Unlock()
-		return &httpError{503, "the panel is restarting"}
+		return httpErr(503, "the panel is restarting")
 	}
 	rt.starting = true
 	defer func() {
@@ -619,7 +401,7 @@ func (m *Manager) StartRecording(id string) error {
 	// if that is stale, ask streamlink again so "720p" maps to 720p or 720p60.
 	if len(streams) == 0 || time.Since(streamsAt) > 2*time.Minute {
 		cctx, ccancel := context.WithTimeout(context.Background(), 45*time.Second)
-		if res := m.check(cctx, ch); res.Live {
+		if res := m.sl.Check(cctx, ch); res.Live {
 			streams, streamID = res.Streams, res.StreamID
 			if res.Title != "" {
 				title = res.Title
@@ -706,7 +488,7 @@ func (m *Manager) StartRecording(id string) error {
 	}
 	tmp, final := act.Tmp, act.Final
 
-	args, cleanup, err := m.buildArgs(ch)
+	args, cleanup, err := m.sl.Args(ch)
 	if err != nil {
 		discard()
 		return err
@@ -718,7 +500,7 @@ func (m *Manager) StartRecording(id string) error {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, m.streamlinkBin(), args...)
+	cmd := exec.CommandContext(ctx, m.sl.Bin(), args...)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGINT) }
 	cmd.WaitDelay = 15 * time.Second
 	tail := &tailBuf{}
@@ -784,7 +566,7 @@ func (m *Manager) finishRecording(ch Channel, rec *Rec, werr error, output strin
 	}
 	log.Printf("[%s] recording finished (%d bytes, err=%v)", streamerName(ch), size, werr)
 	if rec.chat != nil {
-		rec.chat.stop(ch, size > 0)
+		rec.chat.stop(size > 0)
 	}
 	if m.keepWaiting(ch, rec, size, output) {
 		return
@@ -847,6 +629,47 @@ func (m *Manager) finishRecording(ch Channel, rec *Rec, werr error, output strin
 	m.finalize(rec.act)
 }
 
+// chatWanted decides whether a recording of this channel captures chat.
+func (m *Manager) chatWanted(ch Channel) (login string, formats []string) {
+	plugin := ch.Plugin
+	if plugin == "" {
+		plugin = detectPlatform(ch.URL)
+	}
+	if plugin != "twitch" {
+		return "", nil
+	}
+	s := m.st.Settings()
+	switch ch.Chat {
+	case "off":
+		return "", nil
+	case "on":
+	default:
+		if !s.ChatAll {
+			return "", nil
+		}
+	}
+	formats = s.ChatFormats
+	if formats == nil {
+		formats = []string{"txt"}
+	}
+	if len(formats) == 0 {
+		return "", nil
+	}
+	return twitchLogin(ch.URL), formats
+}
+
+// startChat captures the chat next to the recording (nil = not wanted).
+func (m *Manager) startChat(ch Channel, rec *Rec) *chatRecorder {
+	login, formats := m.chatWanted(ch)
+	if login == "" {
+		return nil
+	}
+	return startChatRecorder(ChatOptions{Login: login, Streamer: streamerName(ch), Start: rec.Started, Formats: formats,
+		Dir: m.cfg.RecDir, Stem: chatStem(rec.Final), Append: rec.resumed,
+		OnMessage: func() { m.cnt.Inc("streamlink_studio_chat_messages_total") },
+		Log:       func(level, msg, detail string) { m.elog.Add(ch, "chat", level, msg, detail) }})
+}
+
 // StopRecording gracefully stops a recording (SIGINT, then kill after 15s).
 func (m *Manager) StopRecording(id string) error {
 	m.mu.Lock()
@@ -860,7 +683,7 @@ func (m *Manager) StopRecording(id string) error {
 	}
 	if rt == nil || rt.rec == nil {
 		m.mu.Unlock()
-		return &httpError{409, "not recording"}
+		return httpErr(409, "not recording")
 	}
 	rec := rt.rec
 	rec.stopped = true

@@ -125,7 +125,7 @@ func newTestUpdater(t *testing.T, f *fakeGitHub) (*Updater, string) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "streamlink-studio")
 	os.WriteFile(exe, []byte("#!/bin/sh\necho old\n"), 0o755)
-	u := NewUpdater(m)
+	u := NewUpdater(m.st, m.notes)
 	u.api, u.repo, u.exe, u.noRestart = f.srv.URL, "o/r", exe, true
 	return u, exe
 }
@@ -150,17 +150,17 @@ func TestCheckChannels(t *testing.T) {
 		t.Fatalf("stable: %+v", c)
 	}
 	u.Check(ctx, true) // the same version must not be announced twice
-	if items, _ := u.m.notes.List(); len(items) != 1 || items[0].Type != "update_available" || items[0].Params["version"] != "v0.2.0" {
+	if items, _ := u.notes.List(); len(items) != 1 || items[0].Type != "update_available" || items[0].Params["version"] != "v0.2.0" {
 		t.Fatalf("update notification: %+v", items)
 	}
-	s := u.m.st.Settings()
+	s := u.st.Settings()
 	s.UpdateChannel = "beta"
-	u.m.st.SetSettings(s)
+	u.st.SetSettings(s)
 	if c := u.Check(ctx, true); !c.Available || c.Latest.Tag != "v0.3.0-beta.1" {
 		t.Fatalf("beta: %+v", c)
 	}
 	s.UpdateChannel = "nightly"
-	u.m.st.SetSettings(s)
+	u.st.SetSettings(s)
 	setVersion(t, "main-aaaaaaa", strings.Repeat("a", 40))
 	if c := u.Check(ctx, true); c.Available {
 		t.Fatalf("nightly same commit must be up to date: %+v", c)
@@ -171,7 +171,7 @@ func TestCheckChannels(t *testing.T) {
 	}
 	setVersion(t, "v0.2.0", "")
 	s.UpdateChannel = "stable"
-	u.m.st.SetSettings(s)
+	u.st.SetSettings(s)
 	if c := u.Check(ctx, true); c.Available {
 		t.Fatalf("same version must be up to date: %+v", c)
 	}

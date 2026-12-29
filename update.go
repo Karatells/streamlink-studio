@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -36,6 +37,9 @@ const (
 	restartExitCode  = 3 // non-zero so systemd restarts us with Restart=on-failure as well as =always
 	updateHTTPTimout = 20 * time.Second
 )
+
+// requestShutdown asks the process to stop gracefully (same path as SIGTERM).
+func requestShutdown() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) }
 
 // restartRequested is set after a successful self-update; main exits with
 // restartExitCode once the graceful shutdown has finished.
@@ -171,7 +175,8 @@ type ApplyState struct {
 }
 
 type Updater struct {
-	m         *Manager
+	st        *Store
+	notes     *Notifier
 	api, repo string
 	exe       string // override of the running executable (tests)
 	noRestart bool   // tests: do not signal ourselves
@@ -185,8 +190,8 @@ type Updater struct {
 	notified  string // version already announced
 }
 
-func NewUpdater(m *Manager) *Updater {
-	u := &Updater{m: m, api: defaultAPI, repo: defaultRepo, client: &http.Client{Timeout: updateHTTPTimout}}
+func NewUpdater(st *Store, notes *Notifier) *Updater {
+	u := &Updater{st: st, notes: notes, api: defaultAPI, repo: defaultRepo, client: &http.Client{Timeout: updateHTTPTimout}}
 	if v := os.Getenv("STUDIO_UPDATE_API"); v != "" { // for tests / GitHub Enterprise
 		u.api = strings.TrimRight(v, "/")
 	}
@@ -207,7 +212,7 @@ func installedChannel() string {
 }
 
 func (u *Updater) channel() string {
-	if c := u.m.st.Settings().UpdateChannel; validChannel(c) {
+	if c := u.st.Settings().UpdateChannel; validChannel(c) {
 		return c
 	}
 	return installedChannel()
@@ -316,15 +321,13 @@ func (u *Updater) latestFor(ctx context.Context, channel string) (*ReleaseInfo, 
 	return best.info(), nil
 }
 
-func buildCommit() string { return currentCommit() }
-
 // isNewer decides whether latest should be offered for the running build.
 func isNewer(channel string, latest *ReleaseInfo) bool {
 	if version == "dev" { // development build: never nag
 		return false
 	}
 	if channel == "nightly" {
-		cur := buildCommit()
+		cur := currentCommit()
 		if cur == "" || latest.Commit == "" {
 			return false
 		}
@@ -366,13 +369,13 @@ func (u *Updater) Check(ctx context.Context, force bool) UpdateCheck {
 	u.check, u.haveCheck, u.lastCheck = res, true, time.Now()
 	u.mu.Unlock()
 	u.mu.Lock()
-	fresh := res.Available && res.Latest != nil && u.notified != res.Latest.Tag && !u.m.notes.Has("update_available", "version", res.Latest.Tag)
+	fresh := res.Available && res.Latest != nil && u.notified != res.Latest.Tag && !u.notes.Has("update_available", "version", res.Latest.Tag)
 	if fresh {
 		u.notified = res.Latest.Tag
 	}
 	u.mu.Unlock()
 	if fresh {
-		u.m.notes.Notify("update_available", "", map[string]string{"version": res.Latest.Tag, "channel": ch}, "")
+		u.notes.Notify("update_available", "", map[string]string{"version": res.Latest.Tag, "channel": ch}, "")
 	}
 	return res
 }
@@ -405,7 +408,7 @@ func (u *Updater) Run(ctx context.Context) {
 		u.mu.Lock()
 		due := !u.haveCheck || time.Since(u.lastCheck) >= autoCheckEvery
 		u.mu.Unlock()
-		if due && !u.m.st.Settings().UpdateCheckOff {
+		if due && !u.st.Settings().UpdateCheckOff {
 			if c := u.Check(ctx, true); c.Error != "" {
 				log.Printf("update check: %s", c.Error)
 			} else if c.Available {
@@ -474,17 +477,17 @@ func (u *Updater) fail(err error) {
 // Apply starts the update in the background. Progress is read via Status.
 func (u *Updater) Apply() error {
 	if ok, reason := u.canUpdate(); !ok {
-		return &httpError{409, "one-click update unavailable: " + reason}
+		return httpErr(409, "one-click update unavailable: "+reason)
 	}
 	u.mu.Lock()
 	if s := u.apply.State; s == "downloading" || s == "verifying" || s == "installing" || s == "restarting" {
 		u.mu.Unlock()
-		return &httpError{409, "an update is already in progress"}
+		return httpErr(409, "an update is already in progress")
 	}
 	c, have := u.check, u.haveCheck
 	u.mu.Unlock()
 	if !have || c.Latest == nil || !c.Available {
-		return &httpError{409, "no update available - check for updates first"}
+		return httpErr(409, "no update available - check for updates first")
 	}
 	rel := c.Latest
 	u.setApply(func(a *ApplyState) { *a = ApplyState{State: "downloading", Version: rel.Tag} })
@@ -743,7 +746,7 @@ func (u *Updater) Status() map[string]any {
 	check, have, apply := u.check, u.haveCheck, u.apply
 	u.mu.Unlock()
 	st := map[string]any{
-		"current": map[string]any{"version": version, "commit": buildCommit(), "installed_channel": installedChannel(),
+		"current": map[string]any{"version": version, "commit": currentCommit(), "installed_channel": installedChannel(),
 			"os": runtime.GOOS, "arch": runtime.GOARCH},
 		"channel":    ch,
 		"can_update": can,

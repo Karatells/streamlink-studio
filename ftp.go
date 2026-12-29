@@ -70,7 +70,7 @@ type failRec struct {
 }
 
 type FTP struct {
-	a *API
+	m *Manager
 
 	mu       sync.Mutex
 	ln       net.Listener
@@ -84,7 +84,7 @@ type FTP struct {
 	fails    map[string]*failRec
 }
 
-func NewFTP(a *API) *FTP { return &FTP{a: a, fails: map[string]*failRec{}} }
+func NewFTP(m *Manager) *FTP { return &FTP{m: m, fails: map[string]*failRec{}} }
 
 func ftpSig(s Settings) string {
 	if !s.FTPOn {
@@ -117,7 +117,7 @@ func (f *FTP) stop() {
 }
 
 func (f *FTP) reconcile(ctx context.Context) {
-	s := f.a.m.st.Settings()
+	s := f.m.st.Settings()
 	sig := ftpSig(s)
 	f.mu.Lock()
 	same := sig == f.sig && (sig == "" || f.ln != nil)
@@ -151,7 +151,7 @@ func (f *FTP) reconcile(ctx context.Context) {
 	cctx, cancel := context.WithCancel(ctx)
 	f.ln, f.cancel, f.cert = ln, cancel, cert
 	f.mu.Unlock()
-	f.a.m.elog.Add(Channel{}, "ftp", "info", fmt.Sprintf("FTP server listening on %s", ln.Addr()), "")
+	f.m.elog.Add(Channel{}, "ftp", "info", fmt.Sprintf("FTP server listening on %s", ln.Addr()), "")
 	go f.accept(cctx, ln, s)
 }
 
@@ -185,7 +185,7 @@ func (f *FTP) accept(ctx context.Context, ln net.Listener, s Settings) {
 // ---------------------------------------------------------------- certificate
 
 func (f *FTP) loadCert() (*tls.Certificate, error) {
-	dir := f.a.m.cfg.DataDir
+	dir := f.m.cfg.DataDir
 	cp, kp := filepath.Join(dir, "ftp-cert.pem"), filepath.Join(dir, "ftp-key.pem")
 	if c, err := tls.LoadX509KeyPair(cp, kp); err == nil {
 		f.setFP(c)
@@ -266,9 +266,11 @@ func (f *FTP) clearFails(ip string) { f.mu.Lock(); delete(f.fails, ip); f.mu.Unl
 
 // ---------------------------------------------------------------- status API
 
-func (a *API) ftpStatus(w http.ResponseWriter, r *http.Request) {
-	f := a.ftp
-	s := a.m.st.Settings()
+func (a *API) ftpStatus(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.ftp.Status()) }
+
+// Status describes the server for the settings page.
+func (f *FTP) Status() map[string]any {
+	s := f.m.st.Settings()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	port := 0
@@ -277,8 +279,8 @@ func (a *API) ftpStatus(w http.ResponseWriter, r *http.Request) {
 			port = ta.Port
 		}
 	}
-	writeJSON(w, 200, map[string]any{"enabled": s.FTPOn, "running": f.ln != nil, "port": port, "error": f.lastErr,
-		"sessions": f.sessions, "logins": f.total, "fingerprint": f.fp})
+	return map[string]any{"enabled": s.FTPOn, "running": f.ln != nil, "port": port, "error": f.lastErr,
+		"sessions": f.sessions, "logins": f.total, "fingerprint": f.fp}
 }
 
 // ---------------------------------------------------------------- session
@@ -470,13 +472,13 @@ func (s *ftpSess) dispatch(cmd, arg string) bool {
 			s.f.mu.Lock()
 			s.f.total++
 			s.f.mu.Unlock()
-			s.f.a.m.elog.Add(Channel{}, "ftp", "info", "FTP login: "+s.user+" from "+s.ip, "")
+			s.f.m.elog.Add(Channel{}, "ftp", "info", "FTP login: "+s.user+" from "+s.ip, "")
 			s.reply(230, "Logged in")
 			return true
 		}
 		time.Sleep(time.Second) // slow guessing down
 		s.f.fail(s.ip)
-		s.f.a.m.elog.Add(Channel{}, "ftp", "warn", "FTP login failed from "+s.ip, "")
+		s.f.m.elog.Add(Channel{}, "ftp", "warn", "FTP login failed from "+s.ip, "")
 		s.user = ""
 		if s.f.blocked(s.ip) {
 			s.reply(421, "Too many failed logins, try again later")
@@ -506,7 +508,7 @@ func (s *ftpSess) resolve(arg string) (virt, rel string, err error) {
 	return
 }
 
-func (s *ftpSess) abs(rel string) (string, error) { return s.f.a.m.savedAbs(rel) }
+func (s *ftpSess) abs(rel string) (string, error) { return s.f.m.savedAbs(rel) }
 
 func stripOpts(arg string) string { // "LIST -la dir" -> "dir"
 	for strings.HasPrefix(arg, "-") {
@@ -668,7 +670,7 @@ func entries(dir string) ([]fs.FileInfo, error) {
 }
 
 func (s *ftpSess) command(cmd, arg string) {
-	m := s.f.a.m
+	m := s.f.m
 	switch cmd {
 	case "PWD", "XPWD":
 		s.reply(257, fmt.Sprintf("%q is the current directory", s.cwd))
@@ -949,7 +951,7 @@ func (s *ftpSess) command(cmd, arg string) {
 }
 
 func (s *ftpSess) store(cmd, arg string) {
-	m := s.f.a.m
+	m := s.f.m
 	if s.ro() {
 		return
 	}

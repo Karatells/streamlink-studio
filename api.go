@@ -87,20 +87,20 @@ type ChannelView struct {
 	ChatMessages     *int64     `json:"chat_messages,omitempty"` // set while chat is being captured
 }
 
-func (a *API) view(ch Channel) ChannelView {
+func (m *Manager) View(ch Channel) ChannelView {
 	v := ChannelView{
 		ID: ch.ID, URL: ch.URL, Name: ch.Name, DisplayName: streamerName(ch), Plugin: ch.Plugin,
 		Quality: ch.Quality, AutoRecord: ch.AutoRecord, CheckInterval: ch.CheckInterval,
 		FilenameTemplate: ch.FilenameTemplate, AuthMode: ch.AuthMode, DisableAds: ch.DisableAds,
 		LowLatency: ch.LowLatency, Proxy: ch.Proxy, Headers: ch.Headers, Email: ch.Email,
 		ExtraArgs: ch.ExtraArgs, HasToken: ch.OAuthToken != "", HasPatreon: ch.PatreonSession != "", HasPassword: ch.Password != "",
-		HasCookies: ch.HasCookies, AuthActive: a.m.authActive(ch), Status: StatusOffline, Chat: ch.Chat,
+		HasCookies: ch.HasCookies, AuthActive: m.sl.AuthActive(ch), Status: StatusOffline, Chat: ch.Chat,
 	}
 	if v.Plugin == "" {
 		v.Plugin = detectPlatform(ch.URL)
 	}
-	a.m.mu.Lock()
-	if rt := a.m.rt[ch.ID]; rt != nil {
+	m.mu.Lock()
+	if rt := m.rt[ch.ID]; rt != nil {
 		v.Status, v.Error, v.Title = rt.Status, rt.Error, rt.Title
 		if !rt.LastCheck.IsZero() {
 			t := rt.LastCheck
@@ -117,9 +117,9 @@ func (a *API) view(ch Channel) ChannelView {
 			}
 		}
 	}
-	a.m.mu.Unlock()
+	m.mu.Unlock()
 	if v.RecordingFile != "" {
-		if fi, err := os.Stat(filepath.Join(a.m.cfg.RecDir, v.RecordingFile)); err == nil {
+		if fi, err := os.Stat(filepath.Join(m.cfg.RecDir, v.RecordingFile)); err == nil {
 			v.RecordingSize = fi.Size()
 		}
 	}
@@ -223,14 +223,14 @@ type RecInfo struct {
 	Chat      []string  `json:"chat,omitempty"` // formats of the saved chat
 }
 
-// listRecordings builds the library. Streamer / platform / start time come from
+// ListRecordings builds the library. Streamer / platform / start time come from
 // the metadata saved when the recording started, so they do not depend on the
 // file-name template. Files without metadata fall back to guessLegacy.
-func (a *API) listRecordings() []RecInfo {
-	entries, _ := os.ReadDir(a.m.cfg.RecDir)
-	channels := a.m.st.Channels()
+func (m *Manager) ListRecordings() []RecInfo {
+	entries, _ := os.ReadDir(m.cfg.RecDir)
+	channels := m.st.Channels()
 	byID := channelIndex(channels)
-	metas := a.m.meta.snapshot()
+	metas := m.meta.snapshot()
 	out := []RecInfo{}
 	for _, e := range entries {
 		if e.IsDir() || !isMediaFile(e.Name()) || strings.HasPrefix(e.Name(), ".") {
@@ -241,9 +241,9 @@ func (a *API) listRecordings() []RecInfo {
 			continue
 		}
 		ri := RecInfo{Name: e.Name(), Size: fi.Size(), ModTime: fi.ModTime(),
-			Ext: strings.TrimPrefix(strings.ToLower(filepath.Ext(e.Name())), "."), Recording: a.m.ActiveFile(e.Name())}
+			Ext: strings.TrimPrefix(strings.ToLower(filepath.Ext(e.Name())), "."), Recording: m.ActiveFile(e.Name())}
 		ri.Streamer, ri.Platform, ri.Title, ri.Started = mediaInfo(e.Name(), e.Name(), fi.ModTime(), metas, channels, byID)
-		ri.Chat = chatFiles(a.m.cfg.RecDir, e.Name())
+		ri.Chat = chatFiles(m.cfg.RecDir, e.Name())
 		out = append(out, ri)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Started.After(out[j].Started) })
@@ -257,7 +257,7 @@ func (a *API) state(w http.ResponseWriter, r *http.Request) {
 	views := make([]ChannelView, 0, len(chs))
 	active := []ChannelView{}
 	for _, c := range chs {
-		v := a.view(c)
+		v := a.m.View(c)
 		views = append(views, v)
 		if v.Status == StatusRecording {
 			active = append(active, v)
@@ -396,13 +396,13 @@ func (a *API) createChannel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, 201, a.view(ch))
+	writeJSON(w, 201, a.m.View(ch))
 }
 
 func (a *API) updateChannel(w http.ResponseWriter, r *http.Request) {
 	ch, ok := a.m.st.Channel(r.PathValue("id"))
 	if !ok {
-		writeErr(w, &httpError{404, "channel not found"})
+		writeErr(w, httpErr(404, "channel not found"))
 		return
 	}
 	var in ChannelInput
@@ -422,13 +422,13 @@ func (a *API) updateChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.m.ForceCheck(ch.ID)
-	writeJSON(w, 200, a.view(ch))
+	writeJSON(w, 200, a.m.View(ch))
 }
 
 func (a *API) deleteChannel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, ok := a.m.st.Channel(id); !ok {
-		writeErr(w, &httpError{404, "channel not found"})
+		writeErr(w, httpErr(404, "channel not found"))
 		return
 	}
 	if err := a.m.DeleteChannel(id); err != nil {
@@ -449,7 +449,7 @@ func (a *API) testChannel(w http.ResponseWriter, r *http.Request) {
 	if in.ID != "" {
 		stored, ok := a.m.st.Channel(in.ID)
 		if !ok {
-			writeErr(w, &httpError{404, "channel not found"})
+			writeErr(w, httpErr(404, "channel not found"))
 			return
 		}
 		ch = stored
@@ -467,7 +467,7 @@ func (a *API) testChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 100*time.Second)
 	defer cancel()
-	res := a.m.check(ctx, ch)
+	res := a.m.sl.Check(ctx, ch)
 	if res.Live { // show which stream would be recorded for the configured quality
 		res.Requested = a.m.effectiveQuality(ch)
 		res.Resolved = resolveQuality(res.Requested, res.Streams).Name
@@ -479,7 +479,7 @@ func (a *API) channelAction(act string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, ok := a.m.st.Channel(id); !ok {
-			writeErr(w, &httpError{404, "channel not found"})
+			writeErr(w, httpErr(404, "channel not found"))
 			return
 		}
 		var err error
@@ -496,7 +496,7 @@ func (a *API) channelAction(act string) http.HandlerFunc {
 			return
 		}
 		ch, _ := a.m.st.Channel(id)
-		writeJSON(w, 200, a.view(ch))
+		writeJSON(w, 200, a.m.View(ch))
 	}
 }
 
@@ -506,7 +506,7 @@ func (a *API) putCookies(global bool) http.HandlerFunc {
 		if !global {
 			id = r.PathValue("id")
 			if _, ok := a.m.st.Channel(id); !ok {
-				writeErr(w, &httpError{404, "channel not found"})
+				writeErr(w, httpErr(404, "channel not found"))
 				return
 			}
 		}
@@ -535,7 +535,7 @@ func (a *API) deleteCookies(global bool) http.HandlerFunc {
 		if !global {
 			id = r.PathValue("id")
 			if _, ok := a.m.st.Channel(id); !ok {
-				writeErr(w, &httpError{404, "channel not found"})
+				writeErr(w, httpErr(404, "channel not found"))
 				return
 			}
 		}
@@ -565,7 +565,7 @@ func (a *API) cookiesResponse(w http.ResponseWriter, id string) {
 		return
 	}
 	ch, _ := a.m.st.Channel(id)
-	writeJSON(w, 200, a.view(ch))
+	writeJSON(w, 200, a.m.View(ch))
 }
 
 func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -942,7 +942,7 @@ func (a *API) version(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"version": version, "commit": currentCommit(), "go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH,
-		"streamlink": tool(a.m.streamlinkBin(), "--version"),
+		"streamlink": tool(a.m.sl.Bin(), "--version"),
 		"ffmpeg":     tool(a.m.ffmpegBin(), "-version"),
 	})
 }
@@ -953,7 +953,7 @@ func lastLineFirst(s string) string {
 }
 
 func (a *API) recordings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, a.listRecordings())
+	writeJSON(w, 200, a.m.ListRecordings())
 }
 
 func (a *API) recPath(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -964,7 +964,7 @@ func (a *API) recPath(w http.ResponseWriter, r *http.Request) (string, bool) {
 	}
 	p := filepath.Join(a.m.cfg.RecDir, name)
 	if fi, err := os.Stat(p); err != nil || fi.IsDir() {
-		writeErr(w, &httpError{404, "file not found"})
+		writeErr(w, httpErr(404, "file not found"))
 		return "", false
 	}
 	return p, true

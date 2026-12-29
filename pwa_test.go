@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -103,7 +104,7 @@ func TestPWAManifestIsValid(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := strings.Split(ic.Sizes, "x")
-			if want[0] != itoa(img.Width) || want[1] != itoa(img.Height) {
+			if want[0] != strconv.Itoa(img.Width) || want[1] != strconv.Itoa(img.Height) {
 				t.Fatalf("%s declares %s but is %dx%d", ic.Src, ic.Sizes, img.Width, img.Height)
 			}
 			sizes[ic.Sizes] = true

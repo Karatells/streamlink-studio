@@ -187,12 +187,12 @@ func (a *API) moments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
-		writeErr(w, &httpError{404, "file not found"})
+		writeErr(w, httpErr(404, "file not found"))
 		return
 	}
 	cp := filepath.Join(filepath.Dir(p), chatName(chatStem(filepath.Base(p)), "jsonl"))
 	if fi, err := os.Lstat(cp); err != nil || !fi.Mode().IsRegular() {
-		writeErr(w, &httpError{404, "no chat saved for this video (enable the JSONL format in the chat settings)"})
+		writeErr(w, httpErr(404, "no chat saved for this video (enable the JSONL format in the chat settings)"))
 		return
 	}
 	msgs, err := readChatJSONL(cp)

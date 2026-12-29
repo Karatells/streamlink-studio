@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -322,7 +323,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := clientIP(r)
 	if d := a.lockedFor(ip); d > 0 {
-		w.Header().Set("Retry-After", itoa(int(d.Seconds())+1))
+		w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
 		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too_many_attempts", "retry_after": int(d.Seconds()) + 1})
 		return
 	}
@@ -364,9 +365,4 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	clearSessionCookie(w, r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
-}
-
-func itoa(n int) string {
-	b, _ := json.Marshal(n)
-	return string(b)
 }

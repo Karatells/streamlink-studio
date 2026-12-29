@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"time"
 )
 
@@ -39,9 +40,8 @@ func writable(dir string) error {
 	return os.Remove(name)
 }
 
-// runHealth evaluates everything that can silently stop recordings.
-func (a *API) runHealth() Health {
-	m := a.m
+// Health evaluates everything that can silently stop recordings.
+func (m *Manager) Health() Health {
 	var cs []HealthCheck
 	add := func(id, st, detail string) { cs = append(cs, HealthCheck{id, st, detail}) }
 
@@ -73,7 +73,7 @@ func (a *API) runHealth() Health {
 			add("disk", "ok", detail)
 		}
 	}
-	for _, t := range []struct{ id, bin string }{{"streamlink", m.streamlinkBin()}, {"ffmpeg", m.ffmpegBin()}} {
+	for _, t := range []struct{ id, bin string }{{"streamlink", m.sl.Bin()}, {"ffmpeg", m.ffmpegBin()}} {
 		if p, err := exec.LookPath(t.bin); err != nil {
 			add(t.id, "error", "not found: "+t.bin)
 		} else {
@@ -89,7 +89,7 @@ func (a *API) runHealth() Health {
 	}
 	m.mu.Unlock()
 	if bad > 0 {
-		add("channels", "warn", itoa(bad)+" channel(s) with errors")
+		add("channels", "warn", strconv.Itoa(bad)+" channel(s) with errors")
 	} else {
 		add("channels", "ok", "")
 	}
@@ -109,11 +109,17 @@ func (a *API) runHealth() Health {
 	return h
 }
 
-func (a *API) health(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.runHealth()) }
+// Stalled reports that the poller has stopped working.
+func (m *Manager) Stalled() bool {
+	t := m.lastTick.Load()
+	return t != 0 && time.Since(time.Unix(0, t)) > 60*time.Second
+}
+
+func (a *API) health(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.m.Health()) }
 
 // healthz is the public liveness probe: it only fails when the poller stalls.
 func (a *API) healthz(w http.ResponseWriter, r *http.Request) {
-	if t := a.m.lastTick.Load(); t != 0 && time.Since(time.Unix(0, t)) > 60*time.Second {
+	if a.m.Stalled() {
 		http.Error(w, "stalled", http.StatusServiceUnavailable)
 		return
 	}

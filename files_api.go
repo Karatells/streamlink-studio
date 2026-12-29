@@ -131,7 +131,7 @@ func (a *API) filesUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		writeErr(w, &httpError{404, "folder not found"})
+		writeErr(w, httpErr(404, "folder not found"))
 		return
 	}
 	nameMu.Lock()
@@ -179,7 +179,7 @@ func (a *API) savedFile(w http.ResponseWriter, rel string) (string, bool) {
 		return "", false
 	}
 	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
-		writeErr(w, &httpError{404, "file not found"})
+		writeErr(w, httpErr(404, "file not found"))
 		return "", false
 	}
 	return p, true
@@ -222,7 +222,7 @@ func (a *API) filesZip(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !exists(abs) {
-			writeErr(w, &httpError{404, "not found"})
+			writeErr(w, httpErr(404, "not found"))
 			return
 		}
 		roots = append(roots, item{abs, filepath.Base(abs)})

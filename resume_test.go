@@ -72,8 +72,8 @@ func (s *resumeSite) start() {
 		s.t.Fatal(err)
 	}
 	m := NewManager(Config{DataDir: s.dir, RecDir: filepath.Join(s.dir, "rec"), SavedDir: filepath.Join(s.dir, "saved")}, st)
-	s.a = &API{m: m, auth: NewAuth("", "", s.dir), upd: NewUpdater(m)}
-	s.a.tg = NewTelegram(s.a)
+	s.a = &API{m: m, auth: NewAuth("", "", s.dir), upd: NewUpdater(st, m.notes)}
+	s.a.tg = NewTelegram(m, s.a.upd)
 	s.t.Cleanup(func() { m.Shutdown(5 * time.Second) })
 }
 

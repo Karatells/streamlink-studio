@@ -111,22 +111,22 @@ func (a *API) metrics(w http.ResponseWriter, r *http.Request) {
 		last       time.Time
 	}
 	rows := []row{}
-	m.mu.Lock()
+	states := m.States()
 	active := 0
 	for _, ch := range channels {
-		rt := m.rt[ch.ID]
+		state, known := states[ch.ID]
 		plat := ch.Plugin
 		if plat == "" {
 			plat = detectPlatform(ch.URL)
 		}
 		rw := row{name: streamerName(ch), plat: plat}
 		st := StatusOffline
-		if rt != nil {
-			st = rt.Status
+		if known {
+			st = state.Status
 			rw.live = st == StatusLive || st == StatusRecording
-			rw.last = rt.LastCheck
-			if rt.rec != nil {
-				rw.rec, rw.since = true, rt.rec.Started
+			rw.last = state.LastCheck
+			if !state.Since.IsZero() {
+				rw.rec, rw.since = true, state.Since
 				active++
 			}
 		}
@@ -134,7 +134,7 @@ func (a *API) metrics(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, rw)
 	}
 	var running, queued int
-	for _, j := range m.jobs {
+	for _, j := range m.Jobs() {
 		switch j.Status {
 		case "running":
 			running++
@@ -142,7 +142,6 @@ func (a *API) metrics(w http.ResponseWriter, r *http.Request) {
 			queued++
 		}
 	}
-	m.mu.Unlock()
 
 	statuses := make([]string, 0, len(byStatus))
 	for s := range byStatus {
@@ -193,7 +192,7 @@ func (a *API) metrics(w http.ResponseWriter, r *http.Request) {
 	p.sample("streamlink_studio_gotify_sent_total", "counter", "Messages delivered to Gotify.", "", float64(g["sent"].(uint64)))
 	p.sample("streamlink_studio_gotify_failed_total", "counter", "Gotify deliveries that failed.", "", float64(g["failed"].(uint64)))
 
-	health := a.runHealth()
+	health := a.m.Health()
 	p.sample("streamlink_studio_health_status", "gauge", "Overall health: 0 ok, 1 warning, 2 error.", "", float64(healthRank(health.Status)))
 
 	p.counters(m.cnt, metricHelp)

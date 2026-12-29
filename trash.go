@@ -67,7 +67,7 @@ func (m *Manager) trashFind(id string) (*TrashItem, string, error) {
 			}
 		}
 	}
-	return nil, "", &httpError{404, "not in the trash any more"}
+	return nil, "", httpErr(404, "not in the trash any more")
 }
 
 func readTrashInfo(dir string) *TrashItem {
@@ -110,7 +110,7 @@ func (m *Manager) MoveToTrash(ref string) (*TrashItem, error) {
 	}
 	fi, err := os.Lstat(src)
 	if err != nil || !(fi.IsDir() && isSavedRef(ref) || fi.Mode().IsRegular()) {
-		return nil, &httpError{404, "file not found"}
+		return nil, httpErr(404, "file not found")
 	}
 	if err := m.busyErr(ref); err != nil {
 		return nil, err

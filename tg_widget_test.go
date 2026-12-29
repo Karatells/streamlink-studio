@@ -182,7 +182,7 @@ func TestWidgetQueries(t *testing.T) {
 	if st.RO != 1 || st.M == "" || api.m.ActiveFile("") {
 		t.Fatalf("%+v", st)
 	}
-	if api.view(Channel{ID: "c1"}).Status == StatusRecording {
+	if api.m.View(Channel{ID: "c1"}).Status == StatusRecording {
 		t.Fatal("must not record in read-only mode")
 	}
 }

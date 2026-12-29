@@ -82,7 +82,7 @@ func (m *Manager) Compress(refs []string, o CompressOpts) ([]Job, error) {
 			return nil, err
 		}
 		if m.jobBusy(n) {
-			return nil, &httpError{409, "file is already being processed: " + n}
+			return nil, httpErr(409, "file is already being processed: "+n)
 		}
 	}
 	var out []Job

@@ -149,7 +149,7 @@ func redactToken(msg, token string) error {
 // ------------------------------------------------------------ text
 
 func (g *Gotify) render(lang string, n Notification) (title, msg string) {
-	return locs.Notification(lang, n)
+	return n.Text(lang)
 }
 
 // Test sends a message synchronously with the given (possibly unsaved) settings.
@@ -209,7 +209,7 @@ func (a *API) gotifyTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.m.gotify.Test(s); err != nil {
-		writeErr(w, &httpError{502, err.Error()})
+		writeErr(w, httpErr(502, err.Error()))
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})

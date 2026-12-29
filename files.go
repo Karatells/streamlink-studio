@@ -310,7 +310,7 @@ func (m *Manager) ListSaved(rel string) (*FileListing, error) {
 	}
 	fi, err := os.Stat(abs)
 	if err != nil {
-		return nil, &httpError{404, "folder not found"}
+		return nil, httpErr(404, "folder not found")
 	}
 	if !fi.IsDir() {
 		return nil, errBad("not a folder")
@@ -441,10 +441,10 @@ func (m *Manager) Mkdir(parent, name string) (string, error) {
 		return "", err
 	}
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return "", &httpError{404, "folder not found"}
+		return "", httpErr(404, "folder not found")
 	}
 	if exists(filepath.Join(dir, name)) {
-		return "", &httpError{409, "a file or folder with this name already exists"}
+		return "", httpErr(409, "a file or folder with this name already exists")
 	}
 	if err := os.Mkdir(filepath.Join(dir, name), 0o750); err != nil {
 		return "", err
@@ -472,7 +472,7 @@ func (m *Manager) RenameSaved(rel, newName string) (string, error) {
 	}
 	fi, err := os.Lstat(src)
 	if err != nil {
-		return "", &httpError{404, "not found"}
+		return "", httpErr(404, "not found")
 	}
 	dst := filepath.Join(filepath.Dir(src), newName)
 	if dst == src {
@@ -482,7 +482,7 @@ func (m *Manager) RenameSaved(rel, newName string) (string, error) {
 		return "", err
 	}
 	if exists(dst) && !strings.EqualFold(filepath.Base(src), newName) { // case-only renames are fine
-		return "", &httpError{409, "a file or folder with this name already exists"}
+		return "", httpErr(409, "a file or folder with this name already exists")
 	}
 	if err := os.Rename(src, dst); err != nil {
 		return "", err
@@ -512,13 +512,13 @@ func (m *Manager) RenameRecording(name, newName string) (string, error) {
 	}
 	src, dst := filepath.Join(m.cfg.RecDir, name), filepath.Join(m.cfg.RecDir, newName)
 	if !exists(src) {
-		return "", &httpError{404, "not found"}
+		return "", httpErr(404, "not found")
 	}
 	if err := m.busyErr(name); err != nil {
 		return "", err
 	}
 	if exists(dst) && !strings.EqualFold(name, newName) {
-		return "", &httpError{409, "a file or folder with this name already exists"}
+		return "", httpErr(409, "a file or folder with this name already exists")
 	}
 	if err := os.Rename(src, dst); err != nil {
 		return "", err
@@ -557,7 +557,7 @@ func (m *Manager) transferSaved(paths []string, dest string, cp bool) (*OpResult
 		return nil, err
 	}
 	if fi, err := os.Stat(dstDir); err != nil || !fi.IsDir() {
-		return nil, &httpError{404, "destination folder not found"}
+		return nil, httpErr(404, "destination folder not found")
 	}
 	res := &OpResult{Done: []MoveResult{}, Failed: []FailResult{}}
 	fail := func(p string, err error) { res.Failed = append(res.Failed, FailResult{p, err.Error()}) }
@@ -685,7 +685,7 @@ func (m *Manager) SaveRecordings(names []string, dest string) (*OpResult, error)
 		return nil, err
 	}
 	if fi, err := os.Stat(dstDir); err != nil || !fi.IsDir() {
-		return nil, &httpError{404, "destination folder not found"}
+		return nil, httpErr(404, "destination folder not found")
 	}
 	res := &OpResult{Done: []MoveResult{}, Failed: []FailResult{}}
 	for _, n := range names {
@@ -698,7 +698,7 @@ func (m *Manager) SaveRecordings(names []string, dest string) (*OpResult, error)
 		if err == nil {
 			src := filepath.Join(m.cfg.RecDir, n)
 			if !exists(src) {
-				err = &httpError{404, "file not found"}
+				err = httpErr(404, "file not found")
 			} else {
 				name := uniqueTarget(dstDir, n, false)
 				rel := name
@@ -733,7 +733,7 @@ func (m *Manager) RestoreRecordings(paths []string) *OpResult {
 		}
 		if err == nil {
 			if fi, e := os.Lstat(src); e != nil || !fi.Mode().IsRegular() {
-				err = &httpError{404, "file not found"}
+				err = httpErr(404, "file not found")
 			}
 		}
 		if err == nil {
@@ -801,16 +801,16 @@ func (m *Manager) MoveRenameSaved(srcRel, dstRel string) error {
 	}
 	fi, err := os.Lstat(src)
 	if err != nil || fi.Mode()&fs.ModeSymlink != 0 {
-		return &httpError{404, "not found"}
+		return httpErr(404, "not found")
 	}
 	if src == dst {
 		return nil
 	}
 	if pi, err := os.Stat(filepath.Dir(dst)); err != nil || !pi.IsDir() {
-		return &httpError{404, "destination folder not found"}
+		return httpErr(404, "destination folder not found")
 	}
 	if exists(dst) && !strings.EqualFold(src, dst) {
-		return &httpError{409, "target already exists"}
+		return httpErr(409, "target already exists")
 	}
 	if fi.IsDir() && within(src, dst) {
 		return errBad("cannot put a folder into itself")

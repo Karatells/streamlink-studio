@@ -62,13 +62,13 @@ func (m *Manager) busyFile(ref string) bool { return m.busyErr(ref) != nil }
 // deleted or moved right now; nil = it is free.
 func (m *Manager) busyErr(ref string) error {
 	if m.ActiveFile(ref) {
-		return &httpError{409, "file is being recorded"}
+		return httpErr(409, "file is being recorded")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, j := range m.jobs {
 		if j.uses(ref) {
-			return &httpError{409, "file is being processed"}
+			return httpErr(409, "file is being processed")
 		}
 	}
 	return nil

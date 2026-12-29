@@ -63,26 +63,3 @@ func (l *Locales) Fill(lang, key string, vars map[string]string) string {
 	}
 	return s
 }
-
-// Notification mirrors notifText()/ntf_type_* in the web UI.
-func (l *Locales) Notification(lang string, n Notification) (title, msg string) {
-	p := n.Params
-	vars := map[string]string{"channel": p["channel"], "title": p["title"], "error": p["error"],
-		"input": p["input"], "output": p["output"], "version": p["version"],
-		"count": p["count"], "size": p["size"], "free": p["free"], "limit": p["limit"]}
-	if p["kind"] != "" {
-		vars["kind"] = l.Tr(lang, "job_"+p["kind"])
-	}
-	if p["channel"] != "" && n.Type == "update_available" {
-		vars["channel_type"] = l.Tr(lang, "upd_ch_"+p["channel"])
-		vars["channel"] = ""
-	}
-	msg = l.Fill(lang, "ntf_"+n.Type, vars)
-	if n.Type == "stream_live" && p["recording"] != "" {
-		msg += " · " + l.Tr(lang, "ntf_recording_started")
-	}
-	if n.Platform != "" {
-		msg += " [" + n.Platform + "]"
-	}
-	return l.Tr(lang, "ntf_type_"+n.Type), msg
-}

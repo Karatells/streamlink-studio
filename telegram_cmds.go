@@ -50,7 +50,7 @@ func (t *Telegram) allowed(s Settings, uid int64) bool {
 }
 
 func (t *Telegram) handle(u tgUpdate) {
-	s := t.a.m.st.Settings()
+	s := t.m.st.Settings()
 	if !s.TelegramOn || s.TelegramToken == "" {
 		return
 	}
@@ -79,7 +79,7 @@ func (t *Telegram) onMessage(s Settings, m *tgMessage) {
 	}
 	uid := m.From.ID
 	if !t.allowed(s, uid) {
-		t.a.m.elog.Add(Channel{}, "system", "warn", fmt.Sprintf("telegram: access denied for user ID %d", uid), "")
+		t.m.elog.Add(Channel{}, "system", "warn", fmt.Sprintf("telegram: access denied for user ID %d", uid), "")
 		cmd, _ := splitCmd(m.Text)
 		if cmd != "start" && cmd != "whoami" {
 			return
@@ -225,7 +225,7 @@ func (t *Telegram) onCallback(s Settings, cb *tgCallback) {
 			t.answer(cb.ID, t.tr(s, "tg_file_expired"))
 			return
 		}
-		res, err := t.a.m.SaveRecordings([]string{name}, "")
+		res, err := t.m.SaveRecordings([]string{name}, "")
 		if err == nil && len(res.Failed) > 0 {
 			err = errors.New(res.Failed[0].Error)
 		}
@@ -264,9 +264,9 @@ func (t *Telegram) onCallback(s Settings, cb *tgCallback) {
 			}
 		}
 		s.TelegramTypes = list
-		fresh := t.a.m.st.Settings() // do not overwrite unrelated settings changed meanwhile
+		fresh := t.m.st.Settings() // do not overwrite unrelated settings changed meanwhile
 		fresh.TelegramTypes = list
-		if err := t.a.m.st.SetSettings(fresh); err != nil {
+		if err := t.m.st.SetSettings(fresh); err != nil {
 			t.answer(cb.ID, err.Error())
 			return
 		}
@@ -278,7 +278,7 @@ func (t *Telegram) onCallback(s Settings, cb *tgCallback) {
 }
 
 func (t *Telegram) channelAction(s Settings, verb, id string) string {
-	ch, ok := t.a.m.st.Channel(id)
+	ch, ok := t.m.st.Channel(id)
 	if !ok {
 		return t.tr(s, "tg_not_found")
 	}
@@ -286,16 +286,16 @@ func (t *Telegram) channelAction(s Settings, verb, id string) string {
 	var err error
 	switch verb {
 	case "rec":
-		if err = t.a.m.StartRecording(id); err == nil {
-			t.a.m.elog.Add(ch, "system", "info", "recording started from Telegram", "")
+		if err = t.m.StartRecording(id); err == nil {
+			t.m.elog.Add(ch, "system", "info", "recording started from Telegram", "")
 			return t.tr(s, "tg_started", "name", name)
 		}
 	case "stop":
-		if err = t.a.m.StopRecording(id); err == nil {
+		if err = t.m.StopRecording(id); err == nil {
 			return t.tr(s, "tg_stopped", "name", name)
 		}
 	case "chk":
-		t.a.m.ForceCheck(id)
+		t.m.ForceCheck(id)
 		return t.tr(s, "tg_checking", "name", name)
 	}
 	return t.tr(s, "tg_err", "error", err.Error())
@@ -305,13 +305,13 @@ func (t *Telegram) deleteRecording(name string) error {
 	if !safeRecordingName(name) {
 		return fmt.Errorf("invalid file name")
 	}
-	if err := t.a.m.busyErr(name); err != nil {
+	if err := t.m.busyErr(name); err != nil {
 		return err
 	}
-	if err := t.a.m.removeRecording(name); err != nil {
+	if err := t.m.removeRecording(name); err != nil {
 		return err
 	}
-	t.a.m.elog.Add(Channel{}, "system", "info", "recording deleted from Telegram: "+name, "")
+	t.m.elog.Add(Channel{}, "system", "info", "recording deleted from Telegram: "+name, "")
 	return nil
 }
 
@@ -351,11 +351,10 @@ func statusIcon(st string) string {
 var healthIcon = map[string]string{"ok": "🟢", "warn": "🟡", "error": "🔴"}
 
 func (t *Telegram) viewStatus(s Settings) (string, kbd) {
-	a := t.a
 	var live, rec, total int
 	var recLines []string
-	for _, ch := range a.m.st.Channels() {
-		v := a.view(ch)
+	for _, ch := range t.m.st.Channels() {
+		v := t.m.View(ch)
 		total++
 		switch v.Status {
 		case StatusRecording:
@@ -370,9 +369,9 @@ func (t *Telegram) viewStatus(s Settings) (string, kbd) {
 			live++
 		}
 	}
-	h := a.runHealth()
+	h := t.m.Health()
 	running, queued := 0, 0
-	for _, j := range a.m.Jobs() {
+	for _, j := range t.m.Jobs() {
 		switch j.Status {
 		case "running":
 			running++
@@ -383,20 +382,20 @@ func (t *Telegram) viewStatus(s Settings) (string, kbd) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s <b>Streamlink Studio</b> %s\n", healthIcon[h.Status], esc(version))
 	b.WriteString(esc(t.tr(s, "hc_overall_"+h.Status)) + "\n\n")
-	b.WriteString(esc(t.tr(s, "tg_status_channels", "total", itoa(total), "live", itoa(live), "rec", itoa(rec))) + "\n")
+	b.WriteString(esc(t.tr(s, "tg_status_channels", "total", strconv.Itoa(total), "live", strconv.Itoa(live), "rec", strconv.Itoa(rec))) + "\n")
 	for _, l := range recLines {
 		b.WriteString(l + "\n")
 	}
 	if running+queued > 0 {
-		b.WriteString(esc(t.tr(s, "tg_status_jobs", "running", itoa(running), "queued", itoa(queued))) + "\n")
+		b.WriteString(esc(t.tr(s, "tg_status_jobs", "running", strconv.Itoa(running), "queued", strconv.Itoa(queued))) + "\n")
 	}
-	if d := statDisk(a.m.cfg.RecDir); d != nil && d.Total > 0 {
+	if d := statDisk(t.m.cfg.RecDir); d != nil && d.Total > 0 {
 		b.WriteString(esc(t.tr(s, "tg_status_disk", "free", fmtBytes(int64(d.Free)), "total", fmtBytes(int64(d.Total)), "pct", fmt.Sprintf("%.0f", float64(d.Free)/float64(d.Total)*100))) + "\n")
 	}
-	if u := a.m.notes.Summary()["unread"]; u > 0 {
+	if u := t.m.notes.Summary()["unread"]; u > 0 {
 		b.WriteString(esc(t.tr(s, "tg_status_unread", "n", strconv.FormatInt(u, 10))) + "\n")
 	}
-	if a.upd != nil && a.upd.Available() {
+	if t.upd != nil && t.upd.Available() {
 		b.WriteString(esc(t.tr(s, "tg_status_update")) + "\n")
 	}
 	b.WriteString(esc(t.tr(s, "tg_status_uptime", "uptime", tgDur(time.Since(processStart)))))
@@ -404,7 +403,7 @@ func (t *Telegram) viewStatus(s Settings) (string, kbd) {
 }
 
 func (t *Telegram) viewChannels(s Settings) (string, kbd) {
-	chs := t.a.m.st.Channels()
+	chs := t.m.st.Channels()
 	if len(chs) == 0 {
 		return t.tr(s, "tg_channels_none"), nil
 	}
@@ -416,7 +415,7 @@ func (t *Telegram) viewChannels(s Settings) (string, kbd) {
 		if i >= 40 {
 			break
 		}
-		v := t.a.view(ch)
+		v := t.m.View(ch)
 		fmt.Fprintf(&b, "%s %s <i>%s</i>\n", statusIcon(v.Status), esc(v.DisplayName), esc(v.Plugin))
 		row = append(row, tgBtn{T: statusIcon(v.Status) + " " + v.DisplayName, D: "ch:" + ch.ID})
 		if len(row) == 2 {
@@ -430,11 +429,11 @@ func (t *Telegram) viewChannels(s Settings) (string, kbd) {
 }
 
 func (t *Telegram) chCard(s Settings, id, note string) (string, kbd) {
-	ch, ok := t.a.m.st.Channel(id)
+	ch, ok := t.m.st.Channel(id)
 	if !ok {
 		return t.tr(s, "tg_not_found"), nil
 	}
-	v := t.a.view(ch)
+	v := t.m.View(ch)
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s <b>%s</b> <i>%s</i>\n", statusIcon(v.Status), esc(v.DisplayName), esc(v.Plugin))
 	fmt.Fprintf(&b, "%s\n", esc(t.tr(s, "tg_st_"+v.Status)))
@@ -486,14 +485,14 @@ func (t *Telegram) chCard(s Settings, id, note string) (string, kbd) {
 func (t *Telegram) viewRecording(s Settings) (string, kbd) {
 	var b strings.Builder
 	n := 0
-	for _, ch := range t.a.m.st.Channels() {
-		v := t.a.view(ch)
+	for _, ch := range t.m.st.Channels() {
+		v := t.m.View(ch)
 		if v.Status != StatusRecording {
 			continue
 		}
 		n++
 		var size int64
-		if fi, err := os.Stat(filepath.Join(t.a.m.cfg.RecDir, v.RecordingFile)); err == nil {
+		if fi, err := os.Stat(filepath.Join(t.m.cfg.RecDir, v.RecordingFile)); err == nil {
 			size = fi.Size()
 		}
 		d := ""
@@ -539,7 +538,7 @@ func (t *Telegram) viewRecordings(s Settings, chat int64, filter string, page in
 		pl = &pickList{filter: strings.ToLower(filter)}
 	}
 	var items []RecInfo
-	for _, r := range t.a.listRecordings() {
+	for _, r := range t.m.ListRecordings() {
 		if pl.filter == "" || strings.Contains(strings.ToLower(r.Streamer), pl.filter) || strings.Contains(strings.ToLower(r.Name), pl.filter) {
 			items = append(items, r)
 		}
@@ -557,7 +556,7 @@ func (t *Telegram) viewRecordings(s Settings, chat int64, filter string, page in
 	}
 	t.setPicks(chat, pl)
 	var b strings.Builder
-	fmt.Fprintf(&b, "<b>%s</b>\n", esc(t.tr(s, "tg_files_title", "count", itoa(len(items)), "size", fmtBytes(total), "page", itoa(page+1), "pages", itoa(pages))))
+	fmt.Fprintf(&b, "<b>%s</b>\n", esc(t.tr(s, "tg_files_title", "count", strconv.Itoa(len(items)), "size", fmtBytes(total), "page", strconv.Itoa(page+1), "pages", strconv.Itoa(pages))))
 	var k kbd
 	var row []tgBtn
 	for i := page * tgPageSize; i < len(items) && i < (page+1)*tgPageSize; i++ {
@@ -567,7 +566,7 @@ func (t *Telegram) viewRecordings(s Settings, chat int64, filter string, page in
 			rc = "🔴 "
 		}
 		fmt.Fprintf(&b, "%d. %s%s%s\n    %s · %s · %s\n", i-page*tgPageSize+1, rc, "", esc(r.Streamer), esc(fmtBytes(r.Size)), esc(tgTime(r.Started)), esc(r.Ext))
-		row = append(row, tgBtn{T: itoa(i - page*tgPageSize + 1), D: "rf:" + itoa(i)})
+		row = append(row, tgBtn{T: strconv.Itoa(i - page*tgPageSize + 1), D: "rf:" + strconv.Itoa(i)})
 		if len(row) == 4 {
 			k, row = append(k, row), nil
 		}
@@ -577,11 +576,11 @@ func (t *Telegram) viewRecordings(s Settings, chat int64, filter string, page in
 	}
 	var nav []tgBtn
 	if page > 0 {
-		nav = append(nav, tgBtn{T: "◀", D: "rp:" + itoa(page-1)})
+		nav = append(nav, tgBtn{T: "◀", D: "rp:" + strconv.Itoa(page-1)})
 	}
-	nav = append(nav, tgBtn{T: t.tr(s, "tg_btn_refresh"), D: "rp:" + itoa(page)})
+	nav = append(nav, tgBtn{T: t.tr(s, "tg_btn_refresh"), D: "rp:" + strconv.Itoa(page)})
 	if page < pages-1 {
-		nav = append(nav, tgBtn{T: "▶", D: "rp:" + itoa(page+1)})
+		nav = append(nav, tgBtn{T: "▶", D: "rp:" + strconv.Itoa(page+1)})
 	}
 	return b.String(), append(k, nav)
 }
@@ -592,7 +591,7 @@ func (t *Telegram) fileCard(s Settings, chat int64, idx, note string) (string, k
 		return t.tr(s, "tg_file_expired"), nil
 	}
 	var info *RecInfo
-	for _, r := range t.a.listRecordings() {
+	for _, r := range t.m.ListRecordings() {
 		if r.Name == name {
 			r := r
 			info = &r
@@ -625,7 +624,7 @@ func (t *Telegram) fileCard(s Settings, chat int64, idx, note string) (string, k
 		pg = p.page
 	}
 	t.mu.Unlock()
-	return b.String(), append(k, []tgBtn{{T: t.tr(s, "tg_btn_back"), D: "rp:" + itoa(pg)}})
+	return b.String(), append(k, []tgBtn{{T: t.tr(s, "tg_btn_back"), D: "rp:" + strconv.Itoa(pg)}})
 }
 
 type tgStats struct {
@@ -655,13 +654,13 @@ type tgStats struct {
 
 func (t *Telegram) viewStats(s Settings) (string, kbd) {
 	var st tgStats
-	raw, _ := json.Marshal(t.a.buildStats())
+	raw, _ := json.Marshal(t.m.Stats())
 	_ = json.Unmarshal(raw, &st)
 	var b strings.Builder
 	line := func(key string, kv ...string) { b.WriteString(esc(t.tr(s, key, kv...)) + "\n") }
 	b.WriteString("<b>📊 " + esc(t.tr(s, "tg_stats_title")) + "</b>\n\n")
-	line("tg_stats_library", "count", itoa(st.Library.Count), "size", fmtBytes(st.Library.Size))
-	line("tg_stats_saved", "count", itoa(st.Library.SavedCount), "size", fmtBytes(st.Library.SavedSize))
+	line("tg_stats_library", "count", strconv.Itoa(st.Library.Count), "size", fmtBytes(st.Library.Size))
+	line("tg_stats_saved", "count", strconv.Itoa(st.Library.SavedCount), "size", fmtBytes(st.Library.SavedSize))
 	line("tg_stats_week", "size", fmtBytes(st.WeekSize))
 	if d := st.Disk; d != nil && d.Total > 0 {
 		line("tg_stats_disk", "used", fmtBytes(int64(d.Used)), "total", fmtBytes(int64(d.Total)), "free", fmtBytes(int64(d.Free)))
@@ -696,23 +695,23 @@ func (t *Telegram) viewStats(s Settings) (string, kbd) {
 			fmt.Fprintf(&b, "• %s — %s\n", esc(r.Name), esc(fmtBytes(r.Size)))
 		}
 	}
-	cnt := t.a.m.cnt
+	cnt := t.m.cnt
 	b.WriteString("\n<b>" + esc(t.tr(s, "tg_stats_session")) + "</b>\n")
-	line("tg_stats_recs", "started", itoa(int(cnt.Sum("streamlink_studio_recordings_started_total", ""))),
-		"ok", itoa(int(cnt.Sum("streamlink_studio_recordings_finished_total", `"ok"`)+cnt.Sum("streamlink_studio_recordings_finished_total", `"stopped"`))),
-		"failed", itoa(int(cnt.Sum("streamlink_studio_recordings_finished_total", `"failed"`))))
-	line("tg_stats_checks", "total", itoa(int(cnt.Sum("streamlink_studio_checks_total", ""))), "errors", itoa(int(cnt.Sum("streamlink_studio_checks_total", `"error"`)+cnt.Sum("streamlink_studio_checks_total", `"auth_error"`))))
-	line("tg_stats_jobs", "done", itoa(int(cnt.Sum("streamlink_studio_jobs_total", `"done"`))), "failed", itoa(int(cnt.Sum("streamlink_studio_jobs_total", `"error"`))))
+	line("tg_stats_recs", "started", strconv.Itoa(int(cnt.Sum("streamlink_studio_recordings_started_total", ""))),
+		"ok", strconv.Itoa(int(cnt.Sum("streamlink_studio_recordings_finished_total", `"ok"`)+cnt.Sum("streamlink_studio_recordings_finished_total", `"stopped"`))),
+		"failed", strconv.Itoa(int(cnt.Sum("streamlink_studio_recordings_finished_total", `"failed"`))))
+	line("tg_stats_checks", "total", strconv.Itoa(int(cnt.Sum("streamlink_studio_checks_total", ""))), "errors", strconv.Itoa(int(cnt.Sum("streamlink_studio_checks_total", `"error"`)+cnt.Sum("streamlink_studio_checks_total", `"auth_error"`))))
+	line("tg_stats_jobs", "done", strconv.Itoa(int(cnt.Sum("streamlink_studio_jobs_total", `"done"`))), "failed", strconv.Itoa(int(cnt.Sum("streamlink_studio_jobs_total", `"error"`))))
 	if st.System.MemTotal > 0 {
 		b.WriteString("\n<b>" + esc(t.tr(s, "st_system")) + "</b>\n")
-		line("tg_stats_server", "load", fmt.Sprintf("%.2f", st.System.Load1), "cpus", itoa(st.System.CPUs),
+		line("tg_stats_server", "load", fmt.Sprintf("%.2f", st.System.Load1), "cpus", strconv.Itoa(st.System.CPUs),
 			"mem", fmtBytes(int64(st.System.MemTotal-st.System.MemAvail)), "memtotal", fmtBytes(int64(st.System.MemTotal)), "app", fmtBytes(int64(st.System.AppMem)))
 	}
 	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:stats"}}}
 }
 
 func (t *Telegram) viewJobs(s Settings) (string, kbd) {
-	jobs := t.a.m.Jobs()
+	jobs := t.m.Jobs()
 	if len(jobs) == 0 {
 		return t.tr(s, "tg_jobs_none"), nil
 	}
@@ -740,7 +739,7 @@ func (t *Telegram) viewLog(s Settings, arg string) (string, kbd) {
 	if strings.EqualFold(arg, "all") {
 		level = "info"
 	}
-	items := t.a.m.elog.List("", level, 10)
+	items := t.m.elog.List("", level, 10)
 	if len(items) == 0 {
 		return t.tr(s, "tg_log_none"), nil
 	}
@@ -761,7 +760,7 @@ func (t *Telegram) viewLog(s Settings, arg string) (string, kbd) {
 }
 
 func (t *Telegram) viewNotifications(s Settings) (string, kbd) {
-	items, _ := t.a.m.notes.List()
+	items, _ := t.m.notes.List()
 	if len(items) == 0 {
 		return t.tr(s, "tg_notif_none"), nil
 	}
@@ -771,14 +770,14 @@ func (t *Telegram) viewNotifications(s Settings) (string, kbd) {
 		if i >= 10 {
 			break
 		}
-		_, msg := locs.Notification(s.TelegramLang, n)
+		_, msg := n.Text(s.TelegramLang)
 		fmt.Fprintf(&b, "%s %s\n    %s\n", notifEmoji[n.Type], esc(tgTime(n.Time)), esc(msg))
 	}
 	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:notifications"}}}
 }
 
 func (t *Telegram) viewHealth(s Settings) (string, kbd) {
-	h := t.a.runHealth()
+	h := t.m.Health()
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s <b>%s</b>\n", healthIcon[h.Status], esc(t.tr(s, "hc_overall_"+h.Status)))
 	for _, c := range h.Checks {
@@ -824,9 +823,9 @@ func (t *Telegram) cmdAdd(s Settings, arg string) (string, kbd) {
 	if ch.Plugin == "" {
 		ch.Plugin = detectPlatform(ch.URL)
 	}
-	if err := t.a.m.st.PutChannel(ch); err != nil {
+	if err := t.m.st.PutChannel(ch); err != nil {
 		return esc(t.tr(s, "tg_add_err", "error", err.Error())), nil
 	}
-	t.a.m.elog.Add(ch, "system", "info", "channel added from Telegram", "")
+	t.m.elog.Add(ch, "system", "info", "channel added from Telegram", "")
 	return esc(t.tr(s, "tg_add_ok", "name", streamerName(ch))), kbd{{{T: streamerName(ch), D: "ch:" + ch.ID}}}
 }

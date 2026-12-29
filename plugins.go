@@ -16,8 +16,8 @@ import (
 //go:embed plugins/*.py
 var pluginFS embed.FS
 
-func (m *Manager) pluginDir() string {
-	dir := filepath.Join(m.cfg.DataDir, "plugins")
+func (s *Streamlink) PluginDir() string {
+	dir := filepath.Join(s.dataDir, "plugins")
 	if abs, err := filepath.Abs(dir); err == nil {
 		return abs
 	}
@@ -25,8 +25,8 @@ func (m *Manager) pluginDir() string {
 }
 
 // installPlugins writes the embedded plugins that are missing or outdated.
-func (m *Manager) installPlugins() error {
-	dir := m.pluginDir()
+func (s *Streamlink) installPlugins() error {
+	dir := s.PluginDir()
 	if err := ensureDir(dir); err != nil {
 		return err
 	}
@@ -56,15 +56,15 @@ func (m *Manager) installPlugins() error {
 
 // ------------------------------------------------------------------ Patreon
 
-// patreonSession returns the session_id used for a channel: its own one, its own
+// PatreonSession returns the session_id used for a channel: its own one, its own
 // cookies.txt, the global setting, or the global cookies.txt (in this order).
-func (m *Manager) patreonSession(ch Channel) string {
+func (s *Streamlink) PatreonSession(ch Channel) string {
 	if ch.PatreonSession != "" {
 		return ch.PatreonSession
 	}
-	st := m.st.Settings()
+	st := s.st.Settings()
 	fromFile := func(id string) string {
-		cs, _ := parseNetscapeCookies(cookiePath(m.cfg.DataDir, id), "www.patreon.com")
+		cs, _ := parseNetscapeCookies(cookiePath(s.dataDir, id), "www.patreon.com")
 		for _, c := range cs {
 			if c.Name == "session_id" {
 				return c.Value

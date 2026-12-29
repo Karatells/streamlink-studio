@@ -81,10 +81,10 @@ func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
 	}
 	fi, err := os.Stat(in)
 	if err != nil {
-		return "", &httpError{404, "file not found"}
+		return "", httpErr(404, "file not found")
 	}
 	if !isMediaFile(in) {
-		return "", &httpError{404, "not a video"}
+		return "", httpErr(404, "not a video")
 	}
 	c := m.thumbs
 	dir := m.thumbDir()
@@ -95,7 +95,7 @@ func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
 			return jpg, nil, true
 		}
 		if _, err := os.Stat(none); err == nil {
-			return "", &httpError{404, "no preview"}, true
+			return "", httpErr(404, "no preview"), true
 		}
 		return "", nil, false
 	}
@@ -113,7 +113,7 @@ func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
 		if p, err, ok := check(); ok {
 			return p, err
 		}
-		return "", &httpError{404, "no preview"}
+		return "", httpErr(404, "no preview")
 	}
 	done := make(chan struct{})
 	c.inflight[key] = done
@@ -152,7 +152,7 @@ func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
 		if rc.Err() == nil { // ffmpeg itself said no: remember it
 			_ = os.WriteFile(none, []byte(strings.TrimSpace(string(out))), 0o644)
 		}
-		return "", &httpError{404, "no preview"}
+		return "", httpErr(404, "no preview")
 	}
 	if err := os.Rename(tmp, jpg); err != nil {
 		return "", err
@@ -169,7 +169,7 @@ func (m *Manager) srcFileLoose(ref string) (string, error) {
 		return "", err
 	}
 	if m.ActiveFile(ref) {
-		return "", &httpError{404, "file is being recorded"}
+		return "", httpErr(404, "file is being recorded")
 	}
 	return p, nil
 }

@@ -10,7 +10,7 @@ import (
 
 func TestPluginInstalledAndRefreshedAtStart(t *testing.T) {
 	a, _ := testAPI(t)
-	p := filepath.Join(a.m.pluginDir(), "patreon.py")
+	p := filepath.Join(a.m.sl.PluginDir(), "patreon.py")
 	want, _ := pluginFS.ReadFile("plugins/patreon.py")
 	check := func(when string) {
 		if got, err := os.ReadFile(p); err != nil || string(got) != string(want) {
@@ -21,14 +21,14 @@ func TestPluginInstalledAndRefreshedAtStart(t *testing.T) {
 	os.WriteFile(p, []byte("# old version"), 0o640)
 	NewManager(a.m.cfg, a.m.st)
 	check("outdated file")
-	os.RemoveAll(a.m.pluginDir())
+	os.RemoveAll(a.m.sl.PluginDir())
 	NewManager(a.m.cfg, a.m.st)
 	check("update from a version without plugins")
 }
 
 func argsOf(t *testing.T, a *API, ch Channel) (args, conf string) {
 	t.Helper()
-	list, cleanup, err := a.m.buildArgs(ch)
+	list, cleanup, err := a.m.sl.Args(ch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func argsOf(t *testing.T, a *API, ch Channel) (args, conf string) {
 func TestPatreonArgsAndSecrecy(t *testing.T) {
 	a, _ := testAPI(t)
 	ch := Channel{ID: "p1", URL: "https://www.patreon.com/CheAnD", Email: "me@example.com"}
-	if args, conf := argsOf(t, a, ch); !strings.Contains(args, "--plugin-dir "+a.m.pluginDir()) || conf != "" || a.m.authActive(ch) {
+	if args, conf := argsOf(t, a, ch); !strings.Contains(args, "--plugin-dir "+a.m.sl.PluginDir()) || conf != "" || a.m.sl.AuthActive(ch) {
 		t.Fatalf("%q %q", args, conf)
 	}
 	c, raw := call(t, a, "PUT", "/api/settings", map[string]any{"patreon_session": " session_id=GLOBALSID "})
@@ -54,7 +54,7 @@ func TestPatreonArgsAndSecrecy(t *testing.T) {
 		t.Fatal(c)
 	}
 	args, conf := argsOf(t, a, ch)
-	if conf != "patreon-session-id=GLOBALSID\n" || strings.Contains(args, "GLOBALSID") || !a.m.authActive(ch) {
+	if conf != "patreon-session-id=GLOBALSID\n" || strings.Contains(args, "GLOBALSID") || !a.m.sl.AuthActive(ch) {
 		t.Fatalf("%q %q", args, conf)
 	}
 	// a channel's cookies.txt wins, and never becomes a cookie for every host
@@ -98,7 +98,7 @@ func TestPatreonPluginWithRealStreamlink(t *testing.T) {
 	s.PatreonSession = "SID"
 	a.m.st.SetSettings(s)
 	// replace the network part only
-	p := filepath.Join(a.m.pluginDir(), "patreon.py")
+	p := filepath.Join(a.m.sl.PluginDir(), "patreon.py")
 	src, _ := os.ReadFile(p)
 	run := func(view, state string) CheckResult {
 		stub := strings.Replace(string(src), "__plugin__ = Patreon", `
@@ -112,8 +112,8 @@ Patreon._get_stream_token = lambda self: "tok"
 HLSStream.parse_variant_playlist = classmethod(lambda cls, *a, **k: {})
 __plugin__ = Patreon`, 1)
 		os.WriteFile(p, []byte(stub), 0o640)
-		os.RemoveAll(filepath.Join(a.m.pluginDir(), "__pycache__"))
-		return a.m.check(t.Context(), Channel{ID: "p", URL: "https://www.patreon.com/CheAnD/events/123"})
+		os.RemoveAll(filepath.Join(a.m.sl.PluginDir(), "__pycache__"))
+		return a.m.sl.Check(t.Context(), Channel{ID: "p", URL: "https://www.patreon.com/CheAnD/events/123"})
 	}
 	if r := run("True", "live"); !r.Live || r.Plugin != "patreon" || r.Title != "T" {
 		t.Fatalf("live: %+v", r)

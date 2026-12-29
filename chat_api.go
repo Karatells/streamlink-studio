@@ -15,7 +15,7 @@ func serveChat(w http.ResponseWriter, r *http.Request, dir, video, format string
 	}
 	p := filepath.Join(dir, chatName(chatStem(video), format))
 	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
-		writeErr(w, &httpError{404, "no chat saved for this video"})
+		writeErr(w, httpErr(404, "no chat saved for this video"))
 		return
 	}
 	h := w.Header()

@@ -296,7 +296,7 @@ func TestTelegramRecordingsFlow(t *testing.T) {
 		t.Fatal("confirmed delete did not remove the file")
 	}
 	tg.handle(cbq(111, "fy:99")) // stale / out of range index must not delete anything
-	if len(api.listRecordings()) != 1 {
+	if len(api.m.ListRecordings()) != 1 {
 		t.Fatal("out-of-range index changed state")
 	}
 }

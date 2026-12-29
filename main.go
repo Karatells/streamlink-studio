@@ -38,9 +38,6 @@ func currentCommit() string {
 	return ""
 }
 
-// requestShutdown asks the process to stop gracefully (same path as SIGTERM).
-func requestShutdown() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) }
-
 //go:embed all:web
 var webFS embed.FS
 
@@ -96,7 +93,7 @@ func main() {
 	}
 	static := pwaHeaders(http.FileServer(http.FS(sub)))
 	auth := NewAuth(os.Getenv("STUDIO_USER"), os.Getenv("STUDIO_PASS"), cfg.DataDir)
-	upd := NewUpdater(m)
+	upd := NewUpdater(st, m.notes)
 	api := &API{m: m, auth: auth, upd: upd}
 	handler := auth.Middleware(api.Routes(static))
 
@@ -104,10 +101,10 @@ func main() {
 	defer stop()
 	go m.Run(ctx)
 	go upd.Run(ctx)
-	api.tg = NewTelegram(api)
+	api.tg = NewTelegram(m, upd)
 	m.extraSink = api.tg.Enqueue
 	go api.tg.Run(ctx)
-	api.ftp = NewFTP(api)
+	api.ftp = NewFTP(m)
 	go api.ftp.Run(ctx)
 	go m.RunAutoCompress(ctx)
 	go m.RunStorage(ctx)

@@ -214,10 +214,10 @@ func (m *Manager) srcFile(ref string) (string, error) {
 		return "", err
 	}
 	if fi, err := os.Stat(in); err != nil || !fi.Mode().IsRegular() {
-		return "", &httpError{404, "file not found"}
+		return "", httpErr(404, "file not found")
 	}
 	if m.ActiveFile(ref) {
-		return "", &httpError{409, "file is being recorded"}
+		return "", httpErr(409, "file is being recorded")
 	}
 	return in, nil
 }
@@ -311,7 +311,7 @@ func (m *Manager) infoFor(ref string) (RecInfo, error) {
 	}
 	fi, err := os.Stat(p)
 	if err != nil || !fi.Mode().IsRegular() {
-		return RecInfo{}, &httpError{404, "file not found: " + ref}
+		return RecInfo{}, httpErr(404, "file not found: "+ref)
 	}
 	_, name := splitRef(ref)
 	channels := m.st.Channels()
@@ -332,7 +332,7 @@ func (m *Manager) Merge(items []RecInfo, deleteSources bool, dest *string) (*Job
 	ext := items[0].Ext
 	for _, it := range items {
 		if it.Recording || m.ActiveFile(it.Name) {
-			return nil, &httpError{409, "a selected file is being recorded: " + it.Name}
+			return nil, httpErr(409, "a selected file is being recorded: "+it.Name)
 		}
 		if it.Ext != ext {
 			return nil, errBad("all files must have the same format (" + items[0].Ext + " / " + it.Ext + ") - convert them to MP4 first")

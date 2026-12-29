@@ -69,35 +69,6 @@ func twitchLogin(raw string) string {
 	return l
 }
 
-// chatWanted decides whether a recording of this channel captures chat.
-func (m *Manager) chatWanted(ch Channel) (login string, formats []string) {
-	plugin := ch.Plugin
-	if plugin == "" {
-		plugin = detectPlatform(ch.URL)
-	}
-	if plugin != "twitch" {
-		return "", nil
-	}
-	s := m.st.Settings()
-	switch ch.Chat {
-	case "off":
-		return "", nil
-	case "on":
-	default:
-		if !s.ChatAll {
-			return "", nil
-		}
-	}
-	formats = s.ChatFormats
-	if formats == nil {
-		formats = []string{"txt"}
-	}
-	if len(formats) == 0 {
-		return "", nil
-	}
-	return twitchLogin(ch.URL), formats
-}
-
 // chatStem is the file name without its extension; sidecars are "<stem>.chat.<fmt>".
 func chatStem(name string) string { return strings.TrimSuffix(name, filepath.Ext(name)) }
 
@@ -494,13 +465,21 @@ func endLine(w *bytes.Buffer) {
 
 // ------------------------------------------------------------------ recorder
 
+// ChatOptions describe one capture.
+type ChatOptions struct {
+	Login     string // Twitch login
+	Streamer  string
+	Start     time.Time // message times are relative to it
+	Formats   []string
+	Dir, Stem string // the files are <dir>/<stem>.chat.<format>
+	Append    bool   // go on in the files of an interrupted recording
+	OnMessage func()
+	Log       func(level, msg, detail string)
+}
+
 type chatRecorder struct {
-	m       *Manager
-	login   string
-	start   time.Time
+	o       ChatOptions
 	formats map[string]bool
-	dir     string
-	stem    string
 
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -516,21 +495,16 @@ type chatRecorder struct {
 	err    string
 }
 
-func (m *Manager) ircAddr() (addr string, useTLS bool) {
+func ircAddr() (addr string, useTLS bool) {
 	if v := os.Getenv("STUDIO_TWITCH_IRC"); v != "" { // tests / self-hosted relay: host:port, plain text
 		return v, false
 	}
 	return "irc.chat.twitch.tv:6697", true
 }
 
-func (m *Manager) startChat(ch Channel, rec *Rec) *chatRecorder {
-	login, formats := m.chatWanted(ch)
-	if login == "" {
-		return nil
-	}
-	cr := &chatRecorder{m: m, login: login, start: rec.Started, formats: map[string]bool{}, dir: m.cfg.RecDir,
-		stem: chatStem(rec.Final), done: make(chan struct{})}
-	for _, f := range formats {
+func startChatRecorder(o ChatOptions) *chatRecorder {
+	cr := &chatRecorder{o: o, formats: map[string]bool{}, done: make(chan struct{})}
+	for _, f := range o.Formats {
 		if validChatFormat(f) {
 			cr.formats[f] = true
 		}
@@ -540,9 +514,9 @@ func (m *Manager) startChat(ch Channel, rec *Rec) *chatRecorder {
 		if !cr.formats[format] {
 			return nil, nil
 		}
-		f, old, err := openChat(filepath.Join(cr.dir, chatName(cr.stem, format)), unit, rec.resumed)
+		f, old, err := openChat(filepath.Join(o.Dir, chatName(o.Stem, format)), unit, o.Append)
 		if err != nil {
-			m.elog.Add(ch, "chat", "warn", "cannot write the chat file", err.Error())
+			o.Log("warn", "cannot write the chat file", err.Error())
 			return nil, nil
 		}
 		return f, old
@@ -553,7 +527,7 @@ func (m *Manager) startChat(ch Channel, rec *Rec) *chatRecorder {
 		have = max(have, len(chatTxtLine.FindAllIndex(old, -1)))
 		if len(old) == 0 {
 			fmt.Fprintf(cr.txt, "# Chat of %s (twitch.tv/%s), recording started %s\n# Times are relative to the start of the recording.\n\n",
-				streamerName(ch), login, rec.Started.Format(time.RFC3339))
+				o.Streamer, o.Login, o.Start.Format(time.RFC3339))
 		}
 	}
 	if cr.jf, old = open("jsonl", "\n"); cr.jf != nil {
@@ -571,7 +545,7 @@ func (m *Manager) startChat(ch Channel, rec *Rec) *chatRecorder {
 		defer close(cr.done)
 		cr.run(ctx)
 	}()
-	m.elog.Add(ch, "chat", "info", "chat capture started: #"+login, "")
+	o.Log("info", "chat capture started: #"+o.Login, "")
 	return cr
 }
 
@@ -618,7 +592,7 @@ func (cr *chatRecorder) add(msg ChatMsg) {
 	}
 	cr.count.Add(1)
 	cr.lastAt.Store(time.Now().Unix())
-	cr.m.cnt.Inc("streamlink_studio_chat_messages_total")
+	cr.o.OnMessage()
 }
 
 func (cr *chatRecorder) flush() {
@@ -666,7 +640,7 @@ func (cr *chatRecorder) run(ctx context.Context) {
 
 // session holds one IRC connection until it breaks.
 func (cr *chatRecorder) session(ctx context.Context) error {
-	addr, useTLS := cr.m.ircAddr()
+	addr, useTLS := ircAddr()
 	d := net.Dialer{Timeout: 15 * time.Second}
 	var conn net.Conn
 	var err error
@@ -687,7 +661,7 @@ func (cr *chatRecorder) session(ctx context.Context) error {
 	send("CAP REQ :twitch.tv/tags twitch.tv/commands")
 	send("PASS SCHMOOPIIE") // anonymous, read-only
 	send("NICK justinfan%d", 10000+rand.Intn(80000))
-	send("JOIN #%s", cr.login)
+	send("JOIN #%s", cr.o.Login)
 	r := bufio.NewReaderSize(conn, 16*1024)
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(10 * time.Minute)) // Twitch pings every few minutes
@@ -705,7 +679,7 @@ func (cr *chatRecorder) session(ctx context.Context) error {
 		case "RECONNECT":
 			return fmt.Errorf("server asked to reconnect")
 		case "PRIVMSG", "USERNOTICE":
-			if msg, ok := toMsg(tags, prefix, cmd, params, cr.start); ok {
+			if msg, ok := toMsg(tags, prefix, cmd, params, cr.o.Start); ok {
 				cr.add(msg)
 			}
 		}
@@ -721,7 +695,7 @@ func (cr *chatRecorder) Count() int64 {
 }
 
 // stop ends the capture and writes the final files. keep=false deletes them.
-func (cr *chatRecorder) stop(ch Channel, keep bool) {
+func (cr *chatRecorder) stop(keep bool) {
 	cr.cancel()
 	<-cr.done
 	cr.mu.Lock()
@@ -741,12 +715,12 @@ func (cr *chatRecorder) stop(ch Channel, keep bool) {
 	n := cr.count.Load()
 	if !keep || n == 0 { // nothing worth keeping
 		for _, f := range chatFormats {
-			_ = os.Remove(filepath.Join(cr.dir, chatName(cr.stem, f)))
+			_ = os.Remove(filepath.Join(cr.o.Dir, chatName(cr.o.Stem, f)))
 		}
 	}
 	if keep && n > 0 {
-		cr.m.elog.Add(ch, "chat", "info", fmt.Sprintf("chat saved: %d messages", n), "")
+		cr.o.Log("info", fmt.Sprintf("chat saved: %d messages", n), "")
 	} else if keep && cr.err != "" {
-		cr.m.elog.Add(ch, "chat", "warn", "no chat messages were captured", cr.err)
+		cr.o.Log("warn", "no chat messages were captured", cr.err)
 	}
 }

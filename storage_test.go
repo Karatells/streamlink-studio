@@ -124,11 +124,11 @@ func TestStorageBackgroundPassAndNotifications(t *testing.T) {
 	}
 	// the texts exist in every language
 	for _, lang := range []string{"en", "ru", "uk"} {
-		title, msg := locs.Notification(lang, items[0])
+		title, msg := items[0].Text(lang)
 		if strings.HasPrefix(title, "ntf_") || strings.Contains(msg, "{") || strings.HasPrefix(msg, "ntf_") {
 			t.Errorf("%s: %q %q", lang, title, msg)
 		}
-		_, msg = locs.Notification(lang, Notification{Type: "disk_low", Params: map[string]string{"free": "1 GB", "limit": "5 GB"}})
+		_, msg = Notification{Type: "disk_low", Params: map[string]string{"free": "1 GB", "limit": "5 GB"}}.Text(lang)
 		if strings.Contains(msg, "{") || strings.HasPrefix(msg, "ntf_") {
 			t.Errorf("%s: %q", lang, msg)
 		}

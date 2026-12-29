@@ -22,8 +22,8 @@ func testAPI(t *testing.T) (*API, string) {
 	rec := filepath.Join(dir, "rec")
 	os.MkdirAll(rec, 0o755)
 	m := NewManager(Config{DataDir: dir, RecDir: rec, SavedDir: filepath.Join(dir, "saved")}, st)
-	a := &API{m: m, auth: NewAuth("", "", dir), upd: NewUpdater(m)}
-	a.tg = NewTelegram(a)
+	a := &API{m: m, auth: NewAuth("", "", dir), upd: NewUpdater(st, m.notes)}
+	a.tg = NewTelegram(m, a.upd)
 	m.extraSink = a.tg.Enqueue
 	return a, rec
 }

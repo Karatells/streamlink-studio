@@ -63,7 +63,6 @@ func round1(f float64) float64 { return float64(int(f*10+0.5)) / 10 }
 
 // widgetData returns the state; ts and note are left out when zero/empty (change detection).
 func (t *Telegram) widgetData(s Settings, note string, ts int64, noQ bool) (string, int, int) {
-	a := t.a
 	type row struct {
 		id, name string
 		st       int
@@ -71,8 +70,8 @@ func (t *Telegram) widgetData(s Settings, note string, ts int64, noQ bool) (stri
 	}
 	var rows []row
 	live, rec := 0, 0
-	for _, ch := range a.m.st.Channels() {
-		v := a.view(ch)
+	for _, ch := range t.m.st.Channels() {
+		v := t.m.View(ch)
 		r := row{id: ch.ID, name: clipRunes(v.DisplayName, 14)}
 		switch v.Status {
 		case StatusRecording:
@@ -97,10 +96,10 @@ func (t *Telegram) widgetData(s Settings, note string, ts int64, noQ bool) (stri
 	if noQ {
 		st.NQ = 1
 	}
-	if d := statDisk(a.m.cfg.RecDir); d != nil && d.Total > 0 {
+	if d := statDisk(t.m.cfg.RecDir); d != nil && d.Total > 0 {
 		st.D = [2]float64{round1(float64(d.Free) / (1 << 30)), round1(float64(d.Total) / (1 << 30))}
 	}
-	for _, j := range a.m.Jobs() {
+	for _, j := range t.m.Jobs() {
 		switch j.Status {
 		case "running":
 			st.J[0]++
@@ -190,7 +189,7 @@ func (t *Telegram) widgetsLoad() {
 	if t.wr != nil {
 		return
 	}
-	t.wr = &widgetRegistry{path: filepath.Join(t.a.m.cfg.DataDir, "telegram_widgets.json"), at: map[int64]int64{}, noq: map[int64]bool{}}
+	t.wr = &widgetRegistry{path: filepath.Join(t.m.cfg.DataDir, "telegram_widgets.json"), at: map[int64]int64{}, noq: map[int64]bool{}}
 	if b, err := os.ReadFile(t.wr.path); err == nil {
 		var f struct {
 			At  map[string]int64 `json:"at"`
@@ -288,7 +287,7 @@ func (t *Telegram) RunWidgets(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		s := t.a.m.st.Settings()
+		s := t.m.st.Settings()
 		if !s.TelegramOn || s.TelegramToken == "" {
 			continue
 		}
@@ -347,7 +346,7 @@ func (t *Telegram) cmdDashboard(s Settings, chat int64) {
 		var res tgMessage
 		err := t.call(context.Background(), t.token(), "sendWidget", map[string]any{
 			"chat_id": chat, "html": t.widgetHTML(s), "chat_data": data, "allow_queries": !noQ,
-			"caption": t.tr(s, "tg_w_caption", "live", itoa(live), "rec", itoa(rec)),
+			"caption": t.tr(s, "tg_w_caption", "live", strconv.Itoa(live), "rec", strconv.Itoa(rec)),
 		}, &res, 20*time.Second)
 		return res, err
 	}
@@ -355,12 +354,12 @@ func (t *Telegram) cmdDashboard(s Settings, chat int64) {
 	res, err := send(false)
 	var te *tgError
 	if errors.As(err, &te) && te.Code == 400 && strings.Contains(te.Desc, "WIDGET_NOT_ALLOWED") {
-		t.a.m.elog.Add(Channel{}, "system", "warn", "telegram: widget with requests refused, retrying display-only", te.Desc)
+		t.m.elog.Add(Channel{}, "system", "warn", "telegram: widget with requests refused, retrying display-only", te.Desc)
 		noQ = true
 		res, err = send(true)
 	}
 	if err != nil {
-		t.a.m.elog.Add(Channel{}, "system", "warn", "telegram: sendWidget failed", err.Error())
+		t.m.elog.Add(Channel{}, "system", "warn", "telegram: sendWidget failed", err.Error())
 		text, k := t.viewStatus(s)
 		_ = t.send(chat, esc(t.tr(s, "tg_w_unavail", "error", widgetErrText(err)))+"\n\n"+text, k)
 		return
