@@ -56,9 +56,12 @@ func (m *Manager) installPlugins() error {
 
 // ------------------------------------------------------------------ Patreon
 
-// patreonSession returns the session_id used for a channel: from its own
+// patreonSession returns the session_id used for a channel: its own one, its own
 // cookies.txt, the global setting, or the global cookies.txt (in this order).
 func (m *Manager) patreonSession(ch Channel) string {
+	if ch.PatreonSession != "" {
+		return ch.PatreonSession
+	}
 	st := m.st.Settings()
 	fromFile := func(id string) string {
 		cs, _ := parseNetscapeCookies(cookiePath(m.cfg.DataDir, id), "www.patreon.com")

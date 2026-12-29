@@ -70,6 +70,7 @@ type ChannelView struct {
 	Email            string `json:"email"`
 	ExtraArgs        string `json:"extra_args"`
 	HasToken         bool   `json:"has_token"`
+	HasPatreon       bool   `json:"has_patreon_session"`
 	HasPassword      bool   `json:"has_password"`
 	HasCookies       bool   `json:"has_cookies"`
 	AuthActive       bool   `json:"auth_active"`
@@ -82,6 +83,7 @@ type ChannelView struct {
 	RecordingSince   *time.Time `json:"recording_since,omitempty"`
 	RecordingQuality string     `json:"recording_quality,omitempty"`
 	RecordingFile    string     `json:"recording_file,omitempty"`
+	RecordingSize    int64      `json:"recording_size,omitempty"`
 	ChatMessages     *int64     `json:"chat_messages,omitempty"` // set while chat is being captured
 }
 
@@ -91,7 +93,7 @@ func (a *API) view(ch Channel) ChannelView {
 		Quality: ch.Quality, AutoRecord: ch.AutoRecord, CheckInterval: ch.CheckInterval,
 		FilenameTemplate: ch.FilenameTemplate, AuthMode: ch.AuthMode, DisableAds: ch.DisableAds,
 		LowLatency: ch.LowLatency, Proxy: ch.Proxy, Headers: ch.Headers, Email: ch.Email,
-		ExtraArgs: ch.ExtraArgs, HasToken: ch.OAuthToken != "", HasPassword: ch.Password != "",
+		ExtraArgs: ch.ExtraArgs, HasToken: ch.OAuthToken != "", HasPatreon: ch.PatreonSession != "", HasPassword: ch.Password != "",
 		HasCookies: ch.HasCookies, AuthActive: a.m.authActive(ch), Status: StatusOffline, Chat: ch.Chat,
 	}
 	if v.Plugin == "" {
@@ -116,6 +118,11 @@ func (a *API) view(ch Channel) ChannelView {
 		}
 	}
 	a.m.mu.Unlock()
+	if v.RecordingFile != "" {
+		if fi, err := os.Stat(filepath.Join(a.m.cfg.RecDir, v.RecordingFile)); err == nil {
+			v.RecordingSize = fi.Size()
+		}
+	}
 	return v
 }
 
@@ -282,7 +289,8 @@ type ChannelInput struct {
 	CheckInterval    *int    `json:"check_interval"`
 	FilenameTemplate *string `json:"filename_template"`
 	AuthMode         *string `json:"auth_mode"`
-	OAuthToken       *string `json:"oauth_token"` // nil = keep, "" = clear
+	OAuthToken       *string `json:"oauth_token"`     // nil = keep, "" = clear
+	PatreonSession   *string `json:"patreon_session"` // nil = keep, "" = clear
 	DisableAds       *bool   `json:"disable_ads"`
 	LowLatency       *bool   `json:"low_latency"`
 	Proxy            *string `json:"proxy"`
@@ -333,6 +341,13 @@ func applyInput(ch *Channel, in ChannelInput) error {
 	}
 	if in.OAuthToken != nil {
 		ch.OAuthToken = strings.TrimSpace(*in.OAuthToken)
+	}
+	if in.PatreonSession != nil {
+		v, err := cleanPatreonSession(*in.PatreonSession)
+		if err != nil {
+			return err
+		}
+		ch.PatreonSession = v
 	}
 	if in.Password != nil {
 		ch.Password = *in.Password
@@ -1202,6 +1217,7 @@ func (a *API) Routes(static http.Handler) http.Handler {
 
 	mux.HandleFunc("GET /api/library", a.library)
 	mux.HandleFunc("POST /api/library/delete", a.libraryDelete)
+	mux.HandleFunc("POST /api/library/rename", a.libraryRename)
 	mux.HandleFunc("GET /api/activity", a.activity)
 	mux.HandleFunc("GET /api/trash", a.trashList)
 	mux.HandleFunc("POST /api/trash/restore", a.trashAction(true))

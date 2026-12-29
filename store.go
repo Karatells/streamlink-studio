@@ -24,6 +24,7 @@ type Channel struct {
 	FilenameTemplate string    `json:"filename_template"`
 	AuthMode         string    `json:"auth_mode"` // "global" | "custom"
 	OAuthToken       string    `json:"oauth_token"`
+	PatreonSession   string    `json:"patreon_session"` // own session_id; empty = the one from Settings
 	DisableAds       bool      `json:"disable_ads"`
 	LowLatency       bool      `json:"low_latency"`
 	HasCookies       bool      `json:"has_cookies"`

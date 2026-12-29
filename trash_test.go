@@ -186,3 +186,38 @@ func TestActivityBins(t *testing.T) {
 		t.Fatal(c, string(b))
 	}
 }
+
+func TestLibraryRename(t *testing.T) {
+	a, rec := testAPI(t)
+	put(t, filepath.Join(rec, "a.mp4"))
+	put(t, filepath.Join(rec, "a.chat.txt"))
+	put(t, filepath.Join(rec, "taken.mp4"))
+	a.m.meta.set([]string{"a.mp4"}, RecMeta{Streamer: "bob", Title: "Stream title", Started: time.Now()})
+	for name, want := range map[string]int{"taken.mp4": 409, "../x.mp4": 400, "x.txt": 400, ".x.mp4": 400} {
+		if c, b := call(t, a, "POST", "/api/library/rename", map[string]any{"ref": "a.mp4", "name": name}); c != want {
+			t.Errorf("%q: %d %s", name, c, b)
+		}
+	}
+	if c, b := call(t, a, "POST", "/api/library/rename", map[string]any{"ref": "a.mp4", "name": "Мой финал.mp4"}); c != 200 {
+		t.Fatal(c, string(b))
+	}
+	md := a.m.meta.snapshot()["Мой финал.mp4"]
+	if !exists(filepath.Join(rec, "Мой финал.chat.txt")) || md.Streamer != "bob" || md.Title != "" {
+		t.Fatalf("chat or metadata lost: %+v", md)
+	}
+}
+
+func TestChannelPatreonSession(t *testing.T) {
+	a, _ := testAPI(t)
+	s := a.m.st.Settings()
+	s.PatreonSession = "global"
+	a.m.st.SetSettings(s)
+	ch := Channel{Plugin: "patreon"}
+	if a.m.patreonSession(ch) != "global" {
+		t.Fatal("global session not used")
+	}
+	own := "session_id=own_value-1"
+	if err := applyInput(&ch, ChannelInput{PatreonSession: &own}); err != nil || a.m.patreonSession(ch) != "own_value-1" {
+		t.Fatal("own session not used", err, ch.PatreonSession)
+	}
+}

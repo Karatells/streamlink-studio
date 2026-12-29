@@ -149,6 +149,18 @@ func (ms *metaStore) removePrefix(key string) {
 	}
 }
 
+// clearTitle drops the stream title of a renamed file: from now on the name the
+// user chose is what the library shows.
+func (ms *metaStore) clearTitle(key string) {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	if v, ok := ms.data[key]; ok && v.Title != "" {
+		v.Title = ""
+		ms.data[key] = v
+		ms.saveLocked()
+	}
+}
+
 func (ms *metaStore) setCompressed(name string) {
 	ms.mu.Lock()
 	defer ms.mu.Unlock()

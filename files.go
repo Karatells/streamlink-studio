@@ -495,7 +495,38 @@ func (m *Manager) RenameSaved(rel, newName string) (string, error) {
 		newRel = rel[:i+1] + newName
 	}
 	m.rekey(fi.IsDir(), savedPrefix+rel, savedPrefix+newRel)
+	if !fi.IsDir() {
+		m.meta.clearTitle(savedPrefix + newRel)
+	}
 	return newRel, nil
+}
+
+// RenameRecording renames a temporary recording (never overwrites).
+func (m *Manager) RenameRecording(name, newName string) (string, error) {
+	newName = strings.TrimSpace(newName)
+	if !safeRecordingName(name) || validName(newName) != nil || !safeRecordingName(newName) {
+		return "", errBad("invalid name")
+	}
+	if newName == name {
+		return name, nil
+	}
+	src, dst := filepath.Join(m.cfg.RecDir, name), filepath.Join(m.cfg.RecDir, newName)
+	if !exists(src) {
+		return "", &httpError{404, "not found"}
+	}
+	if err := m.busyErr(name); err != nil {
+		return "", err
+	}
+	if exists(dst) && !strings.EqualFold(name, newName) {
+		return "", &httpError{409, "a file or folder with this name already exists"}
+	}
+	if err := os.Rename(src, dst); err != nil {
+		return "", err
+	}
+	moveChat(m.cfg.RecDir, name, m.cfg.RecDir, newName, false)
+	m.meta.rekey(name, newName)
+	m.meta.clearTitle(newName)
+	return newName, nil
 }
 
 func (m *Manager) rekey(isDir bool, from, to string) {
@@ -794,6 +825,9 @@ func (m *Manager) MoveRenameSaved(srcRel, dstRel string) error {
 		moveChat(filepath.Dir(src), filepath.Base(src), filepath.Dir(dst), filepath.Base(dst), false)
 	}
 	m.rekey(fi.IsDir(), savedPrefix+srcRel, savedPrefix+dstRel)
+	if !fi.IsDir() && filepath.Base(src) != filepath.Base(dst) {
+		m.meta.clearTitle(savedPrefix + dstRel)
+	}
 	m.lib.invalidate()
 	return nil
 }

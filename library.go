@@ -115,6 +115,30 @@ func (a *API) library(w http.ResponseWriter, r *http.Request) {
 		"trash": map[string]any{"count": len(trash), "size": tsize}, "disk": statDisk(a.m.cfg.RecDir)})
 }
 
+// POST /api/library/rename {ref, name} works for both kinds of videos.
+func (a *API) libraryRename(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Ref, Name string }
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	var ref string
+	var err error
+	if rel, ok := strings.CutPrefix(in.Ref, savedPrefix); ok {
+		if ref, err = a.m.RenameSaved(rel, in.Name); err == nil {
+			ref = savedPrefix + ref
+		}
+	} else {
+		ref, err = a.m.RenameRecording(in.Ref, in.Name)
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	a.m.lib.invalidate()
+	writeJSON(w, 200, map[string]string{"ref": ref})
+}
+
 // GET /api/activity?ref=<name | saved/path>&bins=96: chat messages per time slice.
 func (a *API) activity(w http.ResponseWriter, r *http.Request) {
 	ref := r.URL.Query().Get("ref")
