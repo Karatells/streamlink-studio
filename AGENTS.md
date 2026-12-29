@@ -111,7 +111,8 @@ as `Page.md`, and `docs/publish-wiki.sh` turns these links into wiki links. A ne
 ## Branches and releases
 
 - `main` is for development. **Every push publishes a nightly version that people can install**, so push only tested work.
-- The same push and the same tags publish the Docker image, after `docker/test.sh` has passed on x86-64 and ARM64.
+- The same push and the same tags publish the Docker image, after `docker/test.sh` has passed on x86-64
+  and ARM64: to ghcr.io, and from there to Docker Hub.
 - `stable` always equals the latest release. Do not commit to it.
 - Tags publish releases: `v1.2.0-beta.1` a beta, `v1.2.0` a stable one. **Ask the owner before creating a tag or moving
   `stable`.**

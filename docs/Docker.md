@@ -5,6 +5,11 @@ One image for x86-64 and ARM64, Docker chooses the right one by itself. The pane
 > [!NOTE]
 > The tag `latest` appears with version 1.2.0. Until then use `nightly`, as in the examples.
 
+The image is published in two places, with the same content and the same tags:
+
+- `ghcr.io/karatells/streamlink-studio`, used in the examples
+- [`karatells/streamlink-studio`](https://hub.docker.com/r/karatells/streamlink-studio) on Docker Hub, which limits the number of downloads
+
 ## Docker Compose
 
 Download the file:
