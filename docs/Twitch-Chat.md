@@ -24,7 +24,7 @@ Chat files are moved, renamed, copied and deleted together with their video. Whe
 
 Above a reply the video page shows whom it answers and that message. Press it to see the original in the chat; **Back to the current messages** returns to the video. If the original was written before the recording began, a press shows its whole text.
 
-This needs **All data, .jsonl** and works for chats recorded by a version newer than v1.2.0.
+This needs **All data, .jsonl** and works for chats recorded by v1.2.1 or a newer version.
 
 ## Emotes
 

@@ -2,17 +2,16 @@
 
 Versions that can be installed are on the [releases page](https://github.com/Karatells/streamlink-studio/releases).
 
-## Unreleased
+## v1.2.1 (2026-12-31)
 
 - **New player**: the timeline is the line of chat activity, and the chat is beside the video or over its darkened part, in full screen too. Moments and cutting are below the video
 - **Watch while it records**: a running recording can be watched from the beginning, with a button to go to live. `.ts` files play in the browser without converting
 - **Watch history**: a video goes on from the place where you stopped, and the library shows how much has been watched. It can be switched off or cleared in *Settings → Look and app*
 - **Emotes in the chat** are pictures: those of Twitch, the streamer's own ones too, and those of 7TV, BetterTTV and FrankerFaceZ. Old recordings get them as well. It can be switched off in *Settings → Recording*
-- **Replies in the chat** show who is answered and the message; press it to go to the original. For chats recorded from now on
+- **Replies in the chat** show who is answered and the message; press it to go to the original. For chats recorded by this version or a newer one
 - **Links in the chat** are small buttons with the name of the site, they open in a new tab
 - **What is new** is shown before an update for every build: nightly, beta and stable
 - *Sign out* asks before it signs you out
-- The dark strip under the player buttons fades smoothly into the picture
 - The time in the chat is on the same line as the name and the text
 
 ## v1.2.0 (2026-12-29)
