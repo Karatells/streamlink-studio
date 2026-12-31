@@ -1,6 +1,6 @@
 # Telegram bot
 
-The bot sends notifications and controls the panel from a phone. It connects to Telegram by itself, so the panel does not have to be reachable from the internet.
+The bot sends notifications and controls the panel from a phone. It connects to Telegram by itself, so the panel does not have to be reachable from the internet. Only [the panel inside Telegram](#the-panel-inside-telegram) needs an address.
 
 ## Setting it up
 
@@ -78,6 +78,22 @@ If your Telegram does not support widgets, the place is chosen with buttons.
 - **Disk**: free space and how much was recorded on each of the last 7 days
 
 It updates by itself when something changes. A new `/dashboard` replaces the old one. If your Telegram does not support widgets, the bot sends the menu and says why.
+
+## The panel inside Telegram
+
+The whole panel can open in a window of Telegram, with the player, the chat and the settings. It signs you in by your Telegram account, without a password.
+
+1. The panel needs an address with HTTPS and a valid certificate, for example `https://studio.example.com`. How to get one: [Security and HTTPS](Security-and-HTTPS.md). The address has to open on the device where you use Telegram. It may be reachable only in your home network or VPN.
+2. Enter it in **Settings → Notifications → Telegram → Address of the panel** and save.
+3. In a minute the button **Panel** appears beside the text field of the bot. If it does not, send `/start`. The menu gets **Open the panel**, and recordings get **Watch**.
+
+- **Everybody on the list gets the whole panel**, with its settings and accounts. When **Allow control from Telegram** is off, they can look and watch but change nothing.
+- Somebody taken off the list loses access at once, also when their window is still open. The same happens when the bot is switched off or the address is cleared.
+- The panel is light or dark like Telegram until you choose a theme.
+- **Download** opens the browser, where you sign in with the password. To get a video in the chat, use *Send here* in the bot.
+- In Telegram Web some browsers do not let the panel remember the sign-in. The apps for phones and computers do not have this limit.
+
+Without an address everything else in the bot works as before.
 
 ## Good to know
 

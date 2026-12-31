@@ -143,4 +143,4 @@ curl -u admin:password --data-binary @video.mp4 "http://localhost:8080/api/files
 
 ## Sign-in
 
-`POST /api/login`, `POST /api/logout` and `GET /api/auth/status` belong to the sign-in page. HTTP Basic is simpler for scripts.
+`POST /api/login`, `POST /api/logout` and `GET /api/auth/status` belong to the sign-in page. `POST /api/telegram/login` with `{"data": "…"}` signs in the panel opened inside Telegram: `data` is the `initData` that Telegram has signed. Such a session answers 403 `view_only` to changes when control from Telegram is off. HTTP Basic is simpler for scripts.

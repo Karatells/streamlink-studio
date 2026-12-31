@@ -66,6 +66,7 @@ type Settings struct {
 	TelegramControl bool     `json:"telegram_control"` // false = read-only bot
 	TelegramTypes   []string `json:"telegram_types"`   // nil = all notification types
 	TelegramLang    string   `json:"telegram_lang"`
+	TelegramAppURL  string   `json:"telegram_app_url"` // HTTPS address of the panel for the Mini App, "" = no Mini App
 
 	// Storage rules for the Recordings list (0 = off).
 	RetainDays    int    `json:"retain_days"`     // delete recordings older than this

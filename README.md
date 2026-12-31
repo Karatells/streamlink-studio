@@ -152,7 +152,7 @@ More in [Build from source](docs/Build-from-Source.md).
 - Cutting, joining, conversion to MP4, compression to H.264 or H.265
 
 **Control**
-- Telegram bot: one message that follows each stream, a menu, the library and a live dashboard, Gotify, notifications in the panel
+- Telegram bot: one message that follows each stream, a menu, the library, a live dashboard and the panel itself inside Telegram, Gotify, notifications in the panel
 - Health checks, event log, Prometheus metrics and a ready Grafana dashboard
 - Works on a phone and installs as an app; English, Ukrainian and Russian; eight themes
 

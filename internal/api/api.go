@@ -30,6 +30,7 @@ type API struct {
 
 // New connects the parts of the program to the web interface.
 func New(m *studio.Manager, auth *auth.Auth, upd *update.Updater, tg *telegram.Bot, ftp *ftp.Server) *API {
+	auth.AppAccess = tg.AppAccess
 	return &API{m: m, auth: auth, upd: upd, tg: tg, ftp: ftp}
 }
 
@@ -98,6 +99,7 @@ func (a *API) Routes(static http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/ftp", a.ftpStatus)
 	mux.HandleFunc("GET /api/telegram", a.telegramStatus)
 	mux.HandleFunc("POST /api/telegram/test", a.telegramTest)
+	mux.HandleFunc("POST /api/telegram/login", a.telegramLogin)
 	mux.HandleFunc("GET /api/gotify", a.gotifyStatus)
 	mux.HandleFunc("POST /api/gotify/test", a.gotifyTest)
 	mux.HandleFunc("GET /icons/{file}", a.serveIcon)

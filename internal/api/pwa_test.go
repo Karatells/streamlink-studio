@@ -40,6 +40,9 @@ func TestPWAAssetsPublicAndTyped(t *testing.T) {
 		"/pwa/maskable-512.png":     "image/png",
 		"/pwa/apple-touch-icon.png": "image/png",
 		"/pwa/icon.svg":             "image/svg+xml",
+		"/tg.html":                  "text/html",
+		"/tg.js":                    "javascript",
+		"/telegram.js":              "javascript",
 	} {
 		rec := get(h, path)
 		if rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Type"), ctype) {

@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -104,6 +105,9 @@ func text(raw string, k kbd) screen { return screen{raw: raw, kbd: k} }
 func (t *Bot) run(s store.Settings, chat int64, cmd, arg string) screen {
 	switch cmd {
 	case "start", "menu", "status":
+		if cmd == "start" && t.appOn(s) { // the button could not be set before the first message
+			_ = t.appButton(context.Background(), s, chat)
+		}
 		return t.homeScreen(s)
 	case "help":
 		return text(t.viewHelp(s))

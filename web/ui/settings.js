@@ -23,9 +23,9 @@ export function settingsView(tab, params, opt) {
   alive.later = (fn, ms) => { const id = setTimeout(() => { if (!alive.stop) fn(); }, ms); alive.timers.push(id); return id; };
   const root = $('#view');
   root.innerHTML = `<div class="set${tab ? '' : ' root'}"><nav class="rail" aria-label="${te('set_title')}"><h1 class="ph-only">${te('nav_settings')}</h1>${SECTIONS.map((k) => `<a class="navi" href="#/settings/${k}" ${k === cur ? 'aria-current="page"' : ''}>${duo(ICONS[k])}<span>${te('s_' + k)}<small>${te(`s_${k}_h`)}</small></span>${k === 'updates' && state.update?.available ? '<i class="dot"></i>' : ''}</a>`).join('')}
-      ${opt.auth ? `<button type="button" class="navi act" id="logout">${ic('out')}<span>${te('logout')}</span></button>` : ''}</nav>
+      ${opt.auth && !window.Tg ? `<button type="button" class="navi act" id="logout">${ic('out')}<span>${te('logout')}</span></button>` : ''}</nav>
     <div class="set-body"><a class="backlink ph-only" href="#/settings">${ic('back')}${te('s_all')}</a><h1>${te('s_' + cur)}</h1><div id="sec"><p class="empty">${te('loading')}</p></div></div></div>`;
-  if (opt.auth) $('#logout').onclick = async () => { if (!mayLeave() || !await ask(t('logout_q'), t('logout_text'), t('logout'))) return; clearDirty(); try { await fetch('api/logout', { method: 'POST' }); await clearAppCache(); } finally { location.href = 'login.html'; } };
+  if (opt.auth && !window.Tg) $('#logout').onclick = async () => { if (!mayLeave() || !await ask(t('logout_q'), t('logout_text'), t('logout'))) return; clearDirty(); try { await fetch('api/logout', { method: 'POST' }); await clearAppCache(); } finally { location.href = 'login.html'; } };
   const draw = async () => {
     const st = await api('GET', '/settings');
     if (alive.stop) return;
@@ -114,7 +114,7 @@ const PAGES = {
     el.innerHTML = card(['bell', t('n_what')], `<table class="matrix"><thead><tr><th scope="col">${te('n_event')}</th><th scope="col">${te('n_panel')}</th><th scope="col">Telegram</th><th scope="col">Gotify</th></tr></thead><tbody>${EVENTS.map((k) => `<tr><th scope="row">${te('ntf_type_' + k)}</th>${cell('p', k, !off.has(k))}${cell('t', k, tg.has(k))}${cell('g', k, gt.has(k))}</tr>`).join('')}</tbody></table>`)
       + card(['send', 'Telegram'], toggle(t('tgs_enable'), 'id="t-on"', s.telegram_on, t('tgs_hint')), secret(t('tgs_token'), 't-tok', s.has_telegram_token, t('tgs_token_hint'), '123456:ABC-DEF…'),
         field(t('tgs_users'), 't-users', (s.telegram_users || []).join(', '), { ph: '123456789', attrs: 'inputmode="numeric"', hint: t('tgs_users_hint') }), toggle(t('tgs_control'), 'id="t-ctl"', s.telegram_control, t('tgs_control_hint')),
-        select(t('msg_lang'), 't-lang', langs(), s.telegram_lang || lang), `<div class="row">${btn(t('send_test'), 'send', 'id="t-test"')}<span class="muted" id="t-st"></span></div>`)
+        field(t('tgs_app'), 't-app', s.telegram_app_url, { ph: 'https://studio.example.com', attrs: 'inputmode="url"', hint: t('tgs_app_hint') }), select(t('msg_lang'), 't-lang', langs(), s.telegram_lang || lang), `<div class="row">${btn(t('send_test'), 'send', 'id="t-test"')}<span class="muted" id="t-st"></span></div>`)
       + card(['bell', 'Gotify'], toggle(t('gotify_enable'), 'id="g-on"', s.gotify_on, t('gotify_hint')), pair(field(t('gotify_url'), 'g-url', s.gotify_url, { ph: 'https://gotify.example.com', attrs: 'inputmode="url"' }), secret(t('gotify_token'), 'g-tok', s.has_gotify_token)),
         select(t('msg_lang'), 'g-lang', langs(), s.gotify_lang || lang), `<div class="row">${btn(t('send_test'), 'send', 'id="g-test"')}<span class="muted" id="g-st"></span></div>`);
     const types = (c, want = true) => $$(`[data-n=${c}]`, el).filter((x) => x.checked === want).map((x) => x.dataset.k);
@@ -127,7 +127,7 @@ const PAGES = {
       const [a, b] = await Promise.all([api('GET', '/telegram'), api('GET', '/gotify')]).catch(() => []);
       if (!a || alive.stop || !$('#t-st')) return;
       const line = (x) => (x.last_error ? t('last_error', { when: fmtWhen(x.last_error_at), error: x.last_error }) : x.last_ok ? t('last_ok', { when: fmtWhen(x.last_ok) }) : '');
-      $('#t-st').innerHTML = [a.username ? `<a href="https://t.me/${esc(a.username)}" target="_blank" rel="noopener">@${esc(a.username)}</a>` : '', esc(line(a))].filter(Boolean).join(' · ');
+      $('#t-st').innerHTML = [a.username ? `<a href="https://t.me/${esc(a.username)}" target="_blank" rel="noopener">@${esc(a.username)}</a>` : '', esc(line(a)), a.app_refused ? te('tgs_app_bad') : ''].filter(Boolean).join(' · ');
       $('#g-st').textContent = line(b);
       alive.later(status, 10000);
     };
@@ -138,7 +138,7 @@ const PAGES = {
       toast(t('tgs_test_ok', { bot: r.username, n: r.sent_to.length }) + (r.failed_to.length ? t('tgs_test_fail', { ids: r.failed_to.join(', ') }) : ''), r.failed_to.length > 0);
     });
     $('#g-test').onclick = guard(async () => { await api('POST', '/gotify/test', { url: v('g-url'), token: v('g-tok') || undefined, lang: v('g-lang') }); toast(t('gotify_test_ok')); });
-    saveBar(el, () => saveSettings({ notify_off: types('p', false), telegram_types: types('t'), gotify_types: types('g'), telegram_on: on('t-on'), telegram_users: users(), telegram_control: on('t-ctl'), telegram_lang: v('t-lang'),
+    saveBar(el, () => saveSettings({ notify_off: types('p', false), telegram_types: types('t'), gotify_types: types('g'), telegram_on: on('t-on'), telegram_users: users(), telegram_control: on('t-ctl'), telegram_lang: v('t-lang'), telegram_app_url: v('t-app'),
       gotify_on: on('g-on'), gotify_url: v('g-url'), gotify_lang: v('g-lang'), ...(v('t-tok') ? { telegram_token: v('t-tok') } : {}), ...(v('g-tok') ? { gotify_token: v('g-tok') } : {}) }), draw);
   },
 

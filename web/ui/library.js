@@ -266,7 +266,7 @@ export function libraryView(_, params) {
       case 'mv': { const dest = await pickFolder({ title: t('f_move_to'), ok: t('f_move_here'), start: folder || '' }); if (dest === null) return; const r = await moveTo(refs, dest); report(r, t('f_moved', { count: r.done.length })); break; }
       case 'merge': if (!await mergeDialog(items)) return; break;
       case 'zip': if (!await compressDialog(items)) return; break;
-      case 'dl': { const a = document.createElement('a'); a.href = 'api/files/zip?' + refs.map((r) => 'path=' + enc(rel(r))).join('&'); a.download = ''; a.click(); break; }
+      case 'dl': { const a = document.createElement('a'); a.href = 'api/files/zip?' + refs.map((r) => 'path=' + enc(rel(r))).join('&'); a.download = ''; a.hidden = true; document.body.append(a); a.click(); a.remove(); break; }
       case 'del': if (!(await askDelete(items.map((i) => ({ ref: i.ref, name: titleOf(i), size: i.size })))).length) return; break;
     }
     endPick(); await reload();

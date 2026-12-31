@@ -1,6 +1,6 @@
 /* Starts the panel: header, navigation, periodic refresh, routes. The screens are in ui/. */
 import { registerSW, installState, promptInstall, onInstallChange } from './pwa.js';
-import { $, t, te, api, toast, duo, btn, link, setLang, state, setState, setSettings, setRefresh, mayLeave, clearDirty, closeDialogs } from './ui/core.js';
+import { $, t, te, api, toast, duo, btn, link, setLang, signIn, state, setState, setSettings, setRefresh, mayLeave, clearDirty, closeDialogs } from './ui/core.js';
 import { channelsView, channelView } from './ui/channels.js';
 import { libraryView } from './ui/library.js';
 import { videoView } from './ui/video.js';
@@ -41,7 +41,7 @@ function renderBanners() {
     u.innerHTML = `<span>${te('upd_banner', { version: upd.version })}</span>${link(t('upd_banner_view'), 'upd', '#/settings/updates')}${btn(t('pwa_dismiss'), '', '', 'ghost')}`;
     $('button', u).onclick = () => { localStorage.setItem('updDismissed', upd.version); u.hidden = true; };
   }
-  b.hidden = !st.canInstall || st.standalone || seen('installDismissed') === '1' || !u.hidden;
+  b.hidden = !!window.Tg || !st.canInstall || st.standalone || seen('installDismissed') === '1' || !u.hidden;
   if (!b.hidden) {
     b.innerHTML = `<span>${te('pwa_banner')}</span>${btn(t('pwa_install'), 'down', 'data-y')}${btn(t('pwa_dismiss'), '', 'data-n', 'ghost')}`;
     $('[data-y]', b).onclick = async () => { await promptInstall(); renderBanners(); };
@@ -94,23 +94,43 @@ function route() {
   document.body.dataset.view = view;
   document.title = `${t('nav_' + (PARENT[view] || view))} · Streamlink Studio`;
   renderNav(); renderBanners();
+  window.Tg?.back(!!PARENT[view]);
   current = VIEWS[view](arg, new URLSearchParams(query || ''), opt);
   window.scrollTo(0, 0);
   current.update?.()?.catch?.((e) => toast(e.message, true));
 }
+let moved = false; // there is a page of the panel to go back to
 window.addEventListener('hashchange', () => {
+  moved = true;
   if (mayLeave()) route();
   else history.replaceState(null, '', shown || '#/channels'); // stay on the page with the changes
 });
 
+/* inside Telegram: its back button, and links and files that only a browser can open */
+function inTelegram(tg) {
+  tg.start();
+  tg.listen('back_button_pressed', () => {
+    if (document.querySelector('dialog[open]')) closeDialogs();
+    else if (moved) history.back();
+    else location.hash = '#/' + (PARENT[view] || 'channels');
+  });
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[target=_blank], a[download]');
+    if (!a) return;
+    e.preventDefault();
+    tg.open(a.href);
+  });
+}
+
 /* -------------------------------------------------------------- start */
 (async function init() {
-  registerSW();
+  if (window.Tg) inTelegram(window.Tg);
+  else registerSW();
   onInstallChange(renderBanners);
   try {
     const a = await (await fetch('api/auth/status')).json();
     opt.auth = a.auth_required;
-    if (a.auth_required && !a.authenticated) { location.href = 'login.html'; return; }
+    if (a.auth_required && !a.authenticated) { location.href = signIn; return; }
   } catch { /* offline: the last good copy of the panel still opens */ }
   await setLang();
   await Promise.all([api('GET', '/settings').then(setSettings), api('GET', '/state').then(setState)]).catch((e) => toast(e.message, true));

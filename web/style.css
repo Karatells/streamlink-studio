@@ -54,6 +54,7 @@
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; scroll-padding: 80px 0; }
 html.sheet { overflow: hidden; }
+:root { --safe-b: max(env(safe-area-inset-bottom, 0px), var(--tg-bottom, 0px)); } /* the second one comes from Telegram */
 body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
 h1, h2, h3, p, ol, ul, dl, dd { margin: 0; }
 h1 { font-size: 26px; line-height: 1.2; overflow-wrap: anywhere; }
@@ -154,6 +155,7 @@ summary { display: list-item; padding: 11px 0; color: var(--link); font-weight: 
 /* ---- header and menu */
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px 20px; padding: 8px 24px; padding-top: calc(8px + env(safe-area-inset-top)); background: var(--panel); }
 .top > strong { font-size: 16px; white-space: nowrap; }
+.in-tg .top > strong { display: none; } /* Telegram shows the name of the bot */
 #nav { display: flex; flex: 1; gap: 4px; min-width: 0; }
 #nav a { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 10px; color: var(--muted); font-weight: 500; text-decoration: none; white-space: nowrap; }
 #nav a:hover { color: var(--text); }
@@ -457,7 +459,7 @@ dialog > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 0
 @media (max-width: 1100px) {
   #pill .bar { display: none; }
   .shade { position: fixed; inset: 0; z-index: 30; display: block; width: 100%; padding: 0; border: 0; border-radius: 0; background: rgba(5, 7, 14, .7); }
-  .detail { position: fixed; inset: auto 0 0; z-index: 31; max-width: 620px; max-height: 88vh; max-height: 88dvh; margin: 0 auto; padding-bottom: calc(20px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; background: var(--raised); overscroll-behavior: contain; }
+  .detail { position: fixed; inset: auto 0 0; z-index: 31; max-width: 620px; max-height: 88vh; max-height: 88dvh; margin: 0 auto; padding-bottom: calc(20px + var(--safe-b)); border-radius: 18px 18px 0 0; background: var(--raised); overscroll-behavior: contain; }
   .d-m { width: 100%; max-width: 400px; align-self: center; }
   .pl:not([data-chat=over]) { flex-direction: column; }
   .pl:not(:fullscreen) .pl-stage { flex: none; max-height: 70vh; }
@@ -486,15 +488,15 @@ dialog > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 0
   h1 { font-size: 24px; }
   .top { display: contents; }
   #pill { display: none; }
-  #nav { position: fixed; inset: auto 0 0; z-index: 20; gap: 0; padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
+  #nav { position: fixed; inset: auto 0 0; z-index: 20; gap: 0; padding: 6px 4px calc(8px + var(--safe-b)); border-top: 1px solid var(--line); background: var(--panel); }
   #nav a { position: relative; flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; min-height: 52px; padding: 0 2px; font-size: 13px; }
   #nav a[aria-current] { background: none; font-weight: 700; }
   .nav-n, #nav .dot { position: absolute; top: 0; left: calc(50% + 6px); }
   .banner { padding: 8px 16px; padding-top: calc(8px + env(safe-area-inset-top)); }
-  #view { padding: calc(14px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom)); }
+  #view { padding: calc(14px + env(safe-area-inset-top)) 16px calc(96px + var(--safe-b)); }
   .lib .rail nav { margin: 0 -16px; padding: 4px 16px; }
   .bulk { top: 8px; }
-  .savebar { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .savebar { bottom: calc(80px + var(--safe-b)); }
   .grid { display: flex; flex-direction: column; gap: 6px; }
   .vid { display: flex; align-items: center; gap: 4px; }
   .vid-m { flex: 0 0 128px; border-radius: 10px; }
@@ -526,9 +528,9 @@ dialog > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 0
   .set.root .navi.act { border: 0; color: var(--link); }
   .set-body .backlink { margin-bottom: -10px; align-self: flex-start; }
   .kv { grid-template-columns: 1fr 1fr; }
-  dialog, dialog.narrow { width: 100%; max-width: none; max-height: 92dvh; margin: auto 0 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  dialog, dialog.narrow { width: 100%; max-width: none; max-height: 92dvh; margin: auto 0 0; border-radius: 18px 18px 0 0; padding-bottom: var(--safe-b); }
   dialog > footer .btn { flex: 1; }
-  #toasts { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  #toasts { bottom: calc(84px + var(--safe-b)); }
 }
 @media (max-width: 1100px) and (orientation: landscape) {
   .pl[data-chat=side]:fullscreen { flex-direction: row; }

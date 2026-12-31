@@ -23,6 +23,7 @@ import (
 
 const (
 	cookieName      = "sls_session"
+	appCookieName   = "sls_app" // a session of the Telegram Mini App
 	rememberTTL     = 30 * 24 * time.Hour
 	shortTTL        = 12 * time.Hour
 	maxSessions     = 100
@@ -36,6 +37,7 @@ const (
 type session struct {
 	Exp      time.Time `json:"exp"`
 	Remember bool      `json:"remember"`
+	TG       int64     `json:"tg,omitempty"` // signed in through Telegram as this user
 }
 
 type failure struct {
@@ -51,6 +53,10 @@ type failure struct {
 type Auth struct {
 	user, pass string
 	path       string
+	// AppAccess says what a Telegram user may do right now, so that a session of
+	// somebody taken off the list ends at once. nil = nobody signs in that way.
+	AppAccess func(uid int64) (ok, control bool)
+
 	metricsTok string // optional bearer token that may read /metrics only (STUDIO_METRICS_TOKEN)
 
 	mu       sync.Mutex
@@ -109,7 +115,7 @@ func (a *Auth) saveLocked() {
 	}
 }
 
-func (a *Auth) create(remember bool) (token string, exp time.Time) {
+func (a *Auth) create(remember bool, tg int64) (token string, exp time.Time) {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
 	token = base64.RawURLEncoding.EncodeToString(b)
@@ -120,7 +126,7 @@ func (a *Auth) create(remember bool) (token string, exp time.Time) {
 	exp = time.Now().Add(ttl)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.sessions[hashToken(token)] = session{Exp: exp, Remember: remember}
+	a.sessions[hashToken(token)] = session{Exp: exp, Remember: remember, TG: tg}
 	a.pruneLocked()
 	a.saveLocked()
 	return token, exp
@@ -136,6 +142,9 @@ func (a *Auth) check(token string) (ok bool, renewed *session) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s, found := a.sessions[k]
+	if found && s.TG != 0 { // it counts only in its own cookie, see appSession
+		return false, nil
+	}
 	if !found || time.Now().After(s.Exp) {
 		if found {
 			delete(a.sessions, k)
@@ -199,6 +208,50 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+// appSession returns what the session of the Mini App in this request allows.
+func (a *Auth) appSession(r *http.Request) (ok, control bool) {
+	c, err := r.Cookie(appCookieName)
+	if err != nil || c.Value == "" || a.AppAccess == nil {
+		return false, false
+	}
+	a.mu.Lock()
+	s, found := a.sessions[hashToken(c.Value)]
+	a.mu.Unlock()
+	if !found || s.TG == 0 || time.Now().After(s.Exp) {
+		return false, false
+	}
+	return a.AppAccess(s.TG)
+}
+
+// viewOnly lists what somebody who may only look can still send: marks of what
+// they have seen.
+func viewOnly(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	}
+	return r.URL.Path == "/api/watched" && r.Method == http.MethodPut || r.URL.Path == "/api/notifications/read"
+}
+
+// Telegram Web shows the Mini App in a frame, where only a cookie with SameSite=None
+// is sent. Partitioned ties it to Telegram: in a frame of another site it is missing.
+func appCookie(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: appCookieName, Value: value, Path: "/", MaxAge: maxAge, HttpOnly: true,
+		SameSite: http.SameSiteNoneMode, Secure: true, Partitioned: true}
+}
+
+// AppLogin opens a session for a Telegram user whose sign-in data has been checked.
+func (a *Auth) AppLogin(w http.ResponseWriter, r *http.Request, uid int64) {
+	if !a.Enabled() {
+		return
+	}
+	if c, err := r.Cookie(appCookieName); err == nil {
+		a.destroy(c.Value)
+	}
+	token, _ := a.create(false, uid)
+	http.SetCookie(w, appCookie(token, int(shortTTL.Seconds())))
+}
+
 // authed reports whether the request carries a valid session or Basic credentials.
 func (a *Auth) authed(w http.ResponseWriter, r *http.Request) bool {
 	if c, err := r.Cookie(cookieName); err == nil {
@@ -234,9 +287,9 @@ func (a *Auth) credsOK(u, p string) bool {
 // publicPath lists what the login page needs; everything else requires a session.
 func publicPath(p string) bool {
 	switch p {
-	case "/healthz", "/login.html", "/login.js", "/theme.js", "/style.css", "/languages.config.js",
+	case "/healthz", "/login.html", "/login.js", "/tg.html", "/tg.js", "/telegram.js", "/theme.js", "/style.css", "/languages.config.js",
 		"/manifest.webmanifest", "/sw.js", "/pwa.js",
-		"/api/login", "/api/logout", "/api/auth/status":
+		"/api/login", "/api/telegram/login", "/api/logout", "/api/auth/status":
 		return true
 	}
 	return strings.HasPrefix(p, "/locales/") || strings.HasPrefix(p, "/pwa/")
@@ -270,6 +323,15 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if ok, control := a.appSession(r); ok {
+			if !control && !viewOnly(r) {
+				httpx.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "view_only"})
+				return
+			}
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org")
+			next.ServeHTTP(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			httpx.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
@@ -282,6 +344,9 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 
 func (a *Auth) Status(w http.ResponseWriter, r *http.Request) {
 	ok := !a.Enabled() || a.authed(w, r)
+	if !ok {
+		ok, _ = a.appSession(r)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, 200, map[string]any{"auth_required": a.Enabled(), "authenticated": ok})
 }
@@ -353,7 +418,7 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(cookieName); err == nil {
 		a.destroy(c.Value)
 	}
-	token, exp := a.create(in.Remember)
+	token, exp := a.create(in.Remember, 0)
 	setSessionCookie(w, r, token, exp, in.Remember)
 	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
 }
@@ -365,6 +430,10 @@ func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
 	}
 	if c, err := r.Cookie(cookieName); err == nil {
 		a.destroy(c.Value)
+	}
+	if c, err := r.Cookie(appCookieName); err == nil {
+		a.destroy(c.Value)
+		http.SetCookie(w, appCookie("", -1))
 	}
 	clearSessionCookie(w, r)
 	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})

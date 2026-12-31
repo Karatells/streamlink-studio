@@ -70,9 +70,10 @@ type tgUpdate struct {
 	Widget   *tgWidgetQuery `json:"widget_query"`
 }
 
-// tgBtn is a button: its text, what it sends or opens, and its style (danger,
-// success or primary; servers that do not know styles ignore them).
-type tgBtn struct{ T, D, U, S string }
+// tgBtn is a button: its text, what it sends (D) or opens (U a site, W the Mini
+// App), and its style (danger, success or primary; servers that do not know
+// styles ignore them).
+type tgBtn struct{ T, D, U, W, S string }
 
 type kbd [][]tgBtn
 
@@ -80,14 +81,17 @@ func (k kbd) markup() any {
 	if len(k) == 0 {
 		return nil
 	}
-	rows := make([][]map[string]string, 0, len(k))
+	rows := make([][]map[string]any, 0, len(k))
 	for _, r := range k {
-		row := []map[string]string{}
+		row := []map[string]any{}
 		for _, b := range r {
-			m := map[string]string{"text": b.T}
-			if b.U != "" {
+			m := map[string]any{"text": b.T}
+			switch {
+			case b.W != "":
+				m["web_app"] = map[string]string{"url": b.W}
+			case b.U != "":
 				m["url"] = b.U
-			} else {
+			default:
 				m["callback_data"] = b.D
 			}
 			if b.S != "" {
@@ -128,7 +132,11 @@ type Bot struct {
 	denied    map[int64]time.Time
 	wmu       sync.Mutex
 	wr        *widgetRegistry
-	noWidget  bool // the API rejected widget_query in allowed_updates
+	appBad    string // the address of the panel Telegram did not accept
+	noWidget  bool   // the API rejected widget_query in allowed_updates
+
+	appKey   string  // what the buttons of the Mini App were set for; Run's
+	appUsers []int64 // who has them; Run's
 
 	who    *people
 	done   chan recorded
@@ -265,6 +273,7 @@ func (t *Bot) Run(ctx context.Context) {
 		if stale {
 			t.setCommands(ctx, s)
 		}
+		t.appSync(ctx, s)
 		var ups []tgUpdate
 		err := t.call(ctx, s.TelegramToken, "getUpdates", map[string]any{"offset": offset, "timeout": t.pollWait,
 			"allowed_updates": t.allowedUpdates()}, &ups, time.Duration(t.pollWait+15)*time.Second)
@@ -409,7 +418,7 @@ var notifEmoji = map[string]string{"stream_live": "🔴", "stream_ended": "⏹",
 func (t *Bot) Status() map[string]any {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	out := map[string]any{"username": t.username, "last_error": t.lastErr, "sent": t.sent, "failed": t.failed}
+	out := map[string]any{"username": t.username, "last_error": t.lastErr, "sent": t.sent, "failed": t.failed, "app_refused": t.appBad != ""}
 	if !t.lastOK.IsZero() {
 		out["last_ok"] = t.lastOK
 	}

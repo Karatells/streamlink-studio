@@ -17,6 +17,7 @@ sudo systemctl restart streamlink-studio
 
 - "Remember me" keeps a device signed in for 30 days and is renewed while you use the panel. Without it the sign-in ends with the browser, after 12 hours at the latest.
 - Five wrong passwords block an address for 5 minutes.
+- The panel [inside Telegram](Telegram-Bot.md#the-panel-inside-telegram) signs in the people on the list of the bot without the password, for 12 hours. It is off until you enter an address for it.
 - Changing the password does not sign out devices that are already signed in. To sign out all of them:
 
 ```bash

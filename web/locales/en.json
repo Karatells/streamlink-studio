@@ -861,5 +861,21 @@
   "tgm_wm_err": "Telegram did not answer, try again.",
   "tgm_wm_chat": "chat activity",
   "tgm_wm_start": "Selected piece",
-  "tgm_wm_caption": "Clip from: {name}"
+  "tgm_wm_caption": "Clip from: {name}",
+  "tgs_app": "Address of the panel",
+  "tgs_app_hint": "Opens the panel inside Telegram without a password. An HTTPS address is needed. Everybody on the list above gets the whole panel with its settings; without control from Telegram they can only look.",
+  "tgs_app_bad": "Telegram did not accept the address of the panel",
+  "tgm_app": "Open the panel",
+  "tgm_app_short": "Panel",
+  "tgm_app_watch": "Watch",
+  "tga_no": "The panel did not open",
+  "tga_outside": "This page works only inside Telegram.",
+  "tga_app_off": "Opening in Telegram is switched off in the settings of the panel.",
+  "tga_app_data": "Telegram did not confirm who you are. Open the panel from the bot again.",
+  "tga_app_expired": "The sign-in has expired. Close this window and open the panel from the bot again.",
+  "tga_app_denied": "You are not on the list of people who may use this bot.",
+  "tga_network": "No connection to the panel. Try again.",
+  "tga_cookies": "This Telegram does not let the panel remember the sign-in. Open it in the app on a phone or a computer.",
+  "tga_password": "Sign in with a password",
+  "tga_view_only": "You can only look: control from Telegram is off"
 }

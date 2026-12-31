@@ -23,3 +23,17 @@ func TestFTPSettingsValidation(t *testing.T) {
 		t.Fatal("bad ip", c)
 	}
 }
+
+func TestTelegramAppSettingAndSignIn(t *testing.T) {
+	p, _ := apitest.New(t)
+	if code, _ := apitest.Call(t, p, "POST", "/api/telegram/login", map[string]any{"data": "user=%7B%22id%22%3A1%7D&hash=00"}); code != 403 {
+		t.Fatalf("sign-in with the bot off: %d", code)
+	}
+	if code, _ := apitest.Call(t, p, "PUT", "/api/settings", map[string]any{"telegram_app_url": "http://studio.example.com"}); code != 400 {
+		t.Fatalf("an address without HTTPS: %d", code)
+	}
+	code, body := apitest.Call(t, p, "PUT", "/api/settings", map[string]any{"telegram_app_url": "https://studio.example.com/"})
+	if code != 200 || !strings.Contains(string(body), `"telegram_app_url":"https://studio.example.com"`) {
+		t.Fatalf("%d %s", code, body)
+	}
+}

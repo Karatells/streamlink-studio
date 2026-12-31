@@ -4,6 +4,7 @@ Versions that can be installed are on the [releases page](https://github.com/Kar
 
 ## Unreleased
 
+- **Telegram: the whole panel inside Telegram**, with the player and the chat, without a password. Enter the HTTPS address of the panel in *Settings → Notifications → Telegram*; without it nothing changes
 - **Telegram: clips.** *Cut a clip* under a recording opens a widget with the chat activity and the best moments: choose the place and the length, and the clip comes to the chat. A video larger than 50 MB can be compressed and sent, the original stays in the panel
 - **Telegram: the dashboard has tabs**: channels, processing with progress, and the disk with what was recorded in the last 7 days
 - **Telegram: one message for a stream.** It appears when the stream starts, shows the recording with a fresh picture and ends as the finished video with its length, size and best moments

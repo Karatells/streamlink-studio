@@ -269,6 +269,9 @@ func (t *Bot) itemScreen(s store.Settings, it studio.LibItem, ctx, note string) 
 			sc.kbd = kbd{{b}}
 		}
 	}
+	if u := t.appVideo(s, it.Ref); u != "" {
+		sc.kbd = append(kbd{{{T: t.tr(s, "tgm_app_watch"), W: u}}}, sc.kbd...)
+	}
 	return t.back(s, sc, ctx)
 }
 
@@ -384,6 +387,9 @@ func (t *Bot) homeScreen(s store.Settings) screen {
 	sc.rows = append(sc.rows, row{k: t.tr(s, "tgm_version"), v: version.Version})
 	b := func(key, d string) tgBtn { return tgBtn{T: t.tr(s, key), D: d} }
 	sc.kbd = kbd{{b("tg_channels_title", "c:0"), b("tgm_lib", "l:0:")}, {b("tgm_jobs", "j"), b("tgm_disk", "dk")}, {b("tgm_panel", "w"), b("tgm_settings", "st")}}
+	if u := t.app(s, ""); u != "" {
+		sc.kbd = append(kbd{{{T: t.tr(s, "tgm_app"), W: u, S: "primary"}}}, sc.kbd...)
+	}
 	var notes []string
 	if h := t.m.Health(); h.Status != "ok" {
 		notes = append(notes, t.tr(s, "hc_overall_"+h.Status))
@@ -629,6 +635,9 @@ func (t *Bot) cardScreen(s store.Settings, id string, c *card) screen {
 			open(tgBtn{T: t.tr(s, "tgm_stop"), D: "cs:" + id, S: "danger"})
 		} else {
 			open()
+		}
+		if u := t.appVideo(s, c.File); u != "" && c.File != "" {
+			sc.kbd = append(sc.kbd, []tgBtn{{T: t.tr(s, "tgm_app_watch"), W: u}})
 		}
 	case cardOver:
 		sc.rows = []row{{k: t.tr(s, "tgm_platform"), v: platform(c.Platform)}, began}
@@ -916,6 +925,9 @@ func (t *Bot) press(s store.Settings, chat int64, data string) (sc screen, note 
 		note = t.saved(t.who.change(chat, func(p *person) { p.Lang = next }))
 		s.TelegramLang = next
 		t.setChatCommands(context.Background(), s, chat)
+		if t.appOn(s) {
+			_ = t.appButton(context.Background(), s, chat)
+		}
 		return t.settingsScreen(s, chat), note
 	case "w":
 		t.cmdDashboard(s, chat)

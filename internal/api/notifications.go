@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Karatells/streamlink-studio/internal/httpx"
 	"github.com/Karatells/streamlink-studio/internal/notify"
@@ -96,4 +97,23 @@ func (a *API) telegramTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, 200, res)
+}
+
+// telegramLogin signs in somebody who opened the panel inside Telegram.
+func (a *API) telegramLogin(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Data string `json:"data"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	uid, err := a.tg.AppUser(in.Data, time.Now())
+	if err != nil {
+		httpx.WriteErr(w, httpx.NewError(http.StatusForbidden, err.Error()))
+		return
+	}
+	a.auth.AppLogin(w, r, uid)
+	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
 }

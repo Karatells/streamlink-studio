@@ -46,6 +46,7 @@ type SettingsView struct {
 	TelegramControl  bool     `json:"telegram_control"`
 	TelegramTypes    []string `json:"telegram_types"`
 	TelegramLang     string   `json:"telegram_lang"`
+	TelegramAppURL   string   `json:"telegram_app_url"`
 
 	ChatAll     bool     `json:"chat_all"`
 	ChatFormats []string `json:"chat_formats"`
@@ -93,7 +94,7 @@ func settingsView(s store.Settings) SettingsView {
 	}
 	return SettingsView{TrashDays: studio.TrashDays(s), DeleteMode: util.OrDefault(s.DeleteMode, "ask"), RetainDays: s.RetainDays, RetainMaxGB: s.RetainMaxGB, MinFreeGB: s.MinFreeGB, MinFreeAction: studio.RulesFrom(s).Action, RetainAuto: s.RetainAuto, ChatAll: s.ChatAll, ChatFormats: cf, ChatEmotes: !s.ChatEmotesOff, FTPOn: s.FTPOn, FTPPort: port, FTPUser: s.FTPUser, HasFTPPass: s.FTPPass != "", FTPReadOnly: s.FTPReadOnly,
 		FTPRequireTLS: s.FTPRequireTLS, FTPPassive: s.FTPPassive, FTPPublicIP: s.FTPPublicIP, TelegramOn: s.TelegramOn, HasTelegramToken: s.TelegramToken != "", TelegramUsers: append([]int64{}, s.TelegramUsers...),
-		TelegramControl: s.TelegramControl, TelegramTypes: tt, TelegramLang: s.TelegramLang, HasTwitchToken: s.TwitchToken != "", HasPatreon: s.PatreonSession != "", HasCookies: s.HasCookies, Proxy: s.Proxy,
+		TelegramControl: s.TelegramControl, TelegramTypes: tt, TelegramLang: s.TelegramLang, TelegramAppURL: s.TelegramAppURL, HasTwitchToken: s.TwitchToken != "", HasPatreon: s.PatreonSession != "", HasCookies: s.HasCookies, Proxy: s.Proxy,
 		DefaultQuality: s.DefaultQuality, DefaultInterval: s.DefaultInterval, DefaultTemplate: s.DefaultTemplate,
 		RemuxAfter: s.RemuxAfter, WatchHistory: !s.WatchHistoryOff, ResumeMinutes: studio.ResumeMinutes(s), StreamlinkBin: s.StreamlinkBin, FFmpegBin: s.FFmpegBin, UpdateChannel: s.UpdateChannel,
 		UpdateAuto: !s.UpdateCheckOff, NotifyOff: append([]string{}, s.NotifyOff...),
@@ -134,6 +135,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		TelegramControl *bool     `json:"telegram_control"`
 		TelegramTypes   *[]string `json:"telegram_types"`
 		TelegramLang    *string   `json:"telegram_lang"`
+		TelegramAppURL  *string   `json:"telegram_app_url"`
 		RetainDays      *int      `json:"retain_days"`
 		RetainMaxGB     *int      `json:"retain_max_gb"`
 		MinFreeGB       *int      `json:"min_free_gb"`
@@ -313,6 +315,14 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.TelegramLang = l
+	}
+	if in.TelegramAppURL != nil {
+		u, err := telegram.CleanAppURL(*in.TelegramAppURL)
+		if err != nil {
+			httpx.WriteErr(w, httpx.BadRequest(err.Error()))
+			return
+		}
+		s.TelegramAppURL = u
 	}
 	if in.TelegramControl != nil {
 		s.TelegramControl = *in.TelegramControl

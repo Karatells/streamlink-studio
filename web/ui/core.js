@@ -75,6 +75,7 @@ export function fmtSpan(sec) {
 }
 
 /* ----------------------------------------------------------- requests */
+export const signIn = window.Tg ? 'tg.html' : 'login.html';
 export async function api(method, path, body, raw) {
   const opt = { method, headers: {} };
   if (body !== undefined) {
@@ -82,10 +83,10 @@ export async function api(method, path, body, raw) {
     opt.headers['Content-Type'] = raw ? 'text/plain' : 'application/json';
   }
   const r = await fetch('api' + path, opt);
-  if (r.status === 401) { location.href = 'login.html'; throw new Error('unauthorized'); }
+  if (r.status === 401) { location.href = signIn; throw new Error('unauthorized'); }
   if (r.status === 204) return null;
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || r.statusText);
+  if (!r.ok) throw new Error(data.error === 'view_only' ? t('tga_view_only') : data.error || r.statusText);
   return data;
 }
 

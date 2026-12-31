@@ -38,6 +38,8 @@ See [Storage and cleaning](Storage-and-Cleaning.md).
 
 Which events go to the panel, to Telegram and to Gotify. See [Notifications](Notifications.md) and [Telegram bot](Telegram-Bot.md).
 
+**Address of the panel** in the Telegram part, empty at first, opens the panel [inside Telegram](Telegram-Bot.md#the-panel-inside-telegram). It must begin with `https://`.
+
 ## FTP access
 
 See [FTP access](FTP-Access.md).
