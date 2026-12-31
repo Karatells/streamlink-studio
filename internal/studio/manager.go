@@ -90,6 +90,9 @@ type Manager struct {
 	Emotes     *emotes.Store
 	Counters   *metrics.Counters
 	ExtraSink  func(notify.Notification) // Telegram; set once before Run
+	// OnRecorded is told that a recording is over and its file is ready. ref is
+	// empty when nothing was recorded. Set once before Run, it must not block.
+	OnRecorded func(channelID, ref string)
 	lib        libCache
 	thumbs     *thumbCache
 	lastTick   atomic.Int64 // unix nanos of the last poller tick (health)
@@ -334,6 +337,12 @@ func (m *Manager) applyCheck(ch store.Channel, res streamlink.CheckResult) {
 	m.mu.Unlock()
 	if after != nil {
 		after()
+	}
+}
+
+func (m *Manager) recorded(channelID, ref string) {
+	if f := m.OnRecorded; f != nil {
+		f(channelID, ref)
 	}
 }
 
@@ -642,6 +651,7 @@ func (m *Manager) finishRecording(ch store.Channel, rec *Rec, werr error, output
 		_ = os.Remove(tmpPath)
 		m.meta.remove(rec.TmpName, rec.Final)
 		m.active.remove(rec.TmpName)
+		m.recorded(ch.ID, "")
 		return
 	}
 	m.finalize(rec.act)

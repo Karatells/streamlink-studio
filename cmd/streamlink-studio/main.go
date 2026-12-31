@@ -74,7 +74,7 @@ func main() {
 	login := auth.New(os.Getenv("STUDIO_USER"), os.Getenv("STUDIO_PASS"), cfg.DataDir)
 	upd := update.New(st, m.Notes)
 	tg := telegram.New(m, upd)
-	m.ExtraSink = tg.Enqueue
+	m.ExtraSink, m.OnRecorded = tg.Enqueue, tg.Recorded
 	files := ftp.New(m)
 	handler := login.Middleware(api.New(m, login, upd, tg, files).Routes(api.Static()))
 

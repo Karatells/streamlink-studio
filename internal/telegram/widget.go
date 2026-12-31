@@ -365,8 +365,9 @@ func (t *Bot) cmdDashboard(s store.Settings, chat int64) {
 	}
 	if err != nil {
 		t.m.Log.Add(store.Channel{}, "system", "warn", "telegram: sendWidget failed", err.Error())
-		text, k := t.viewStatus(s)
-		_ = t.send(chat, esc(t.tr(s, "tg_w_unavail", "error", widgetErrText(err)))+"\n\n"+text, k)
+		sc := t.homeScreen(s)
+		sc.note = strings.TrimSpace(t.tr(s, "tg_w_unavail", "error", widgetErrText(err)) + "\n" + sc.note)
+		_, _ = t.put(chat, 0, sc, false)
 		return
 	}
 	if old := t.widgetTrack(chat, res.MessageID, noQ); old != 0 && old != res.MessageID {
@@ -395,6 +396,7 @@ func (t *Bot) onWidgetQuery(s store.Settings, q *tgWidgetQuery) {
 		answer("")
 		return
 	}
+	s = t.as(s, q.From.ID)
 	verb, arg, _ := strings.Cut(q.Data, ":")
 	note := ""
 	switch verb {

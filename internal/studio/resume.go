@@ -114,6 +114,13 @@ func (s *activeStore) put(a activeRec) {
 	s.saveLocked()
 }
 
+func (s *activeStore) has(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.data[name]
+	return ok
+}
+
 func (s *activeStore) remove(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -270,6 +277,7 @@ func (m *Manager) finalize(a activeRec) {
 			m.meta.remove(a.Final) // the file stays a .ts
 		}
 		m.active.remove(a.Tmp)
+		m.recorded(a.ID, a.Tmp)
 	}
 	if keepTS && len(a.Parts) == 1 {
 		done()
@@ -311,6 +319,7 @@ func (m *Manager) finalize(a activeRec) {
 		m.active.remove(a.Tmp)
 		log.Printf("[%s] remux failed, keeping %s: %v", who, a.Tmp, err)
 		m.Log.Add(ch, "job", "warn", "remux failed, raw .ts kept: "+a.Tmp, err.Error())
+		m.recorded(a.ID, a.Tmp)
 	case keepTS:
 		done()
 	default:
@@ -322,6 +331,7 @@ func (m *Manager) finalize(a activeRec) {
 		_ = os.Remove(tmpPath)
 		m.meta.remove(a.Tmp)
 		m.active.remove(a.Tmp)
+		m.recorded(a.ID, a.Final)
 	}
 }
 

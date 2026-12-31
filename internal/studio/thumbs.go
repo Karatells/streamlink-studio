@@ -14,6 +14,7 @@ import (
 
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/util"
 )
 
 // Preview strips: one JPEG per video with thumbCount frames side by side. The UI
@@ -157,6 +158,59 @@ func (m *Manager) Thumb(ctx context.Context, ref string) (string, error) {
 		return "", httpx.NewError(404, "no preview")
 	}
 	if err := os.Rename(tmp, jpg); err != nil {
+		return "", err
+	}
+	m.pruneThumbs()
+	return jpg, nil
+}
+
+// Frame returns the path of one picture of a video: of its first third, or the
+// latest one while it is being recorded.
+func (m *Manager) Frame(ctx context.Context, ref string) (string, error) {
+	in, err := m.playFile(ref)
+	if err != nil {
+		return "", err
+	}
+	fi, err := os.Stat(in)
+	if err != nil || !fsutil.IsMedia(in) {
+		return "", httpx.NewError(404, "not a video")
+	}
+	live := m.ActiveFile(ref)
+	key, at := thumbKey("frame|"+ref, fi.Size(), fi.ModTime()), []string{}
+	if live { // one file for the whole recording, written again every time
+		key, at = thumbKey("live|"+ref, 0, time.Time{}), []string{"-sseof", "-15"}
+	}
+	dir := m.thumbDir()
+	jpg := filepath.Join(dir, key+".jpg")
+	if !live && fsutil.Exists(jpg) {
+		return jpg, nil
+	}
+	if err := fsutil.EnsureDir(dir); err != nil {
+		return "", err
+	}
+	select {
+	case m.thumbs.sem <- struct{}{}:
+		defer func() { <-m.thumbs.sem }()
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	if !live {
+		at = []string{"-ss", fmt.Sprintf("%.2f", m.ProbeDuration(in)/3)}
+	}
+	f, err := os.CreateTemp(dir, "frame-*.tmp.jpg")
+	if err != nil {
+		return "", err
+	}
+	f.Close()
+	defer os.Remove(f.Name())
+	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error", "-y"}, at...)
+	args = append(args, "-i", in, "-map", "0:v:0", "-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-q:v", "4", "-f", "image2", "-update", "1", f.Name())
+	out, err := exec.CommandContext(ctx, m.FFmpegBin(), args...).CombinedOutput()
+	if fi, e := os.Stat(f.Name()); err != nil || e != nil || fi.Size() == 0 {
+		return "", httpx.NewError(404, "no picture: "+util.LastLine(string(out)))
+	}
+	_ = os.Chmod(f.Name(), 0o640)
+	if err := os.Rename(f.Name(), jpg); err != nil {
 		return "", err
 	}
 	m.pruneThumbs()

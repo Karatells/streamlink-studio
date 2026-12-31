@@ -79,6 +79,9 @@ func (m *Manager) newJobAs(typ, in, out, status string) *Job {
 // jobEvent records a processing notification (Input/Output never change after creation).
 func (m *Manager) jobEvent(j *Job, typ string) {
 	p := map[string]string{"kind": j.Type, "input": refLabel(j.Input), "output": refLabel(j.Output)}
+	if m.active.has(j.Input) {
+		p["auto"] = "1" // the end of a recording, not a job somebody asked for
+	}
 	if typ == "job_failed" {
 		m.mu.Lock()
 		p["error"] = j.Error

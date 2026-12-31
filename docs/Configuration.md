@@ -49,6 +49,8 @@ Folders outside of `/var/lib/streamlink-studio` have to be allowed for the servi
 | `notifications.json`, `events.json` | notifications and the event log |
 | `sessions.json` | sign-ins, only hashes |
 | `telegram_widgets.json` | dashboards sent by the bot |
+| `telegram_cards.json` | messages about the streams that are on now |
+| `telegram_people.json` | what each person chose in the bot |
 | `ftp-cert.pem` | certificate of the FTP server |
 | `thumbs/` | previews, created again when needed |
 | `emotes/` | pictures of chat emotes, downloaded again when needed |

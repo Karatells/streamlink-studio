@@ -3,7 +3,6 @@
 package telegram
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -71,7 +70,9 @@ type tgUpdate struct {
 	Widget   *tgWidgetQuery `json:"widget_query"`
 }
 
-type tgBtn struct{ T, D, U string }
+// tgBtn is a button: its text, what it sends or opens, and its style (danger,
+// success or primary; servers that do not know styles ignore them).
+type tgBtn struct{ T, D, U, S string }
 
 type kbd [][]tgBtn
 
@@ -89,18 +90,14 @@ func (k kbd) markup() any {
 			} else {
 				m["callback_data"] = b.D
 			}
+			if b.S != "" {
+				m["style"] = b.S
+			}
 			row = append(row, m)
 		}
 		rows = append(rows, row)
 	}
 	return map[string]any{"inline_keyboard": rows}
-}
-
-type pickList struct {
-	names  []string
-	filter string
-	page   int
-	at     time.Time
 }
 
 type Bot struct {
@@ -120,11 +117,20 @@ type Bot struct {
 	lastErrAt time.Time
 	sent      uint64
 	failed    uint64
-	picks     map[int64]*pickList
+	noRich    time.Time         // no rich messages until then
+	fileIDs   map[string]string // pictures Telegram already has
+	found     map[int64]string  // what a person searched for
+	links     map[int64]string  // the link a person has to decide about
 	denied    map[int64]time.Time
 	wmu       sync.Mutex
 	wr        *widgetRegistry
 	noWidget  bool // the API rejected widget_query in allowed_updates
+
+	who    *people
+	done   chan recorded
+	poke   chan struct{}
+	cards  map[string]*card     // by channel; the worker's
+	closed map[string]time.Time // when a card of a channel was closed; the worker's
 }
 
 func New(m *studio.Manager, upd *update.Updater) *Bot {
@@ -133,20 +139,25 @@ func New(m *studio.Manager, upd *update.Updater) *Bot {
 		base = "https://api.telegram.org"
 	}
 	return &Bot{m: m, upd: upd, client: &http.Client{}, base: strings.TrimRight(base, "/"), pollWait: 25,
-		q: make(chan notify.Notification, 64), picks: map[int64]*pickList{}, denied: map[int64]time.Time{}}
+		q: make(chan notify.Notification, 64), denied: map[int64]time.Time{},
+		fileIDs: map[string]string{}, found: map[int64]string{}, links: map[int64]string{}, who: openPeople(m.Config.DataDir),
+		done: make(chan recorded, 64), poke: make(chan struct{}, 1)}
 }
 
 // ------------------------------------------------------------ transport
 
 func (t *Bot) call(ctx context.Context, token, method string, params map[string]any, out any, timeout time.Duration) error {
-	body, _ := json.Marshal(params)
+	return t.callFiles(ctx, token, method, params, nil, out, timeout)
+}
+
+// callFiles also uploads files: name in the request -> path.
+func (t *Bot) callFiles(ctx context.Context, token, method string, params map[string]any, files map[string]string, out any, timeout time.Duration) error {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(cctx, http.MethodPost, t.base+"/bot"+token+"/"+method, bytes.NewReader(body))
+	req, err := t.request(cctx, t.base+"/bot"+token+"/"+method, params, files)
 	if err != nil {
-		return errors.New("bad request")
+		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
 	resp, err := t.client.Do(req)
 	if err != nil {
 		return errors.New(strings.ReplaceAll(err.Error(), token, "***")) // the token is part of the URL
@@ -199,14 +210,15 @@ func (t *Bot) me(ctx context.Context, token string) (string, error) {
 }
 
 func (t *Bot) setCommands(ctx context.Context, s store.Settings) {
-	cmds := []map[string]string{}
-	for _, c := range tgMenu {
-		cmds = append(cmds, map[string]string{"command": c, "description": i18n.Default.Tr(s.TelegramLang, "tg_cmd_"+c)})
-	}
-	if err := t.call(ctx, s.TelegramToken, "setMyCommands", map[string]any{"commands": cmds}, nil, 15*time.Second); err == nil {
+	if err := t.call(ctx, s.TelegramToken, "setMyCommands", map[string]any{"commands": t.commandList(s)}, nil, 15*time.Second); err == nil {
 		t.mu.Lock()
 		t.cmdLang = s.TelegramLang
 		t.mu.Unlock()
+		for _, uid := range s.TelegramUsers {
+			if l := t.who.get(uid).Lang; l != "" {
+				t.setChatCommands(ctx, t.as(s, uid), uid)
+			}
+		}
 	}
 }
 
@@ -306,54 +318,36 @@ func (t *Bot) safeHandle(u tgUpdate) {
 
 func (t *Bot) token() string { return t.m.Store.Settings().TelegramToken }
 
-func (t *Bot) send(chat int64, text string, k kbd) error {
-	if len(text) > 4000 {
-		text = text[:4000] + "…"
-	}
-	p := map[string]any{"chat_id": chat, "text": text, "parse_mode": "HTML", "disable_web_page_preview": true}
-	if m := k.markup(); m != nil {
-		p["reply_markup"] = m
-	}
-	return t.callRetry("sendMessage", p)
-}
-
-func (t *Bot) edit(chat, msg int64, text string, k kbd) {
-	if len(text) > 4000 {
-		text = text[:4000] + "…"
-	}
-	p := map[string]any{"chat_id": chat, "message_id": msg, "text": text, "parse_mode": "HTML", "disable_web_page_preview": true}
-	if m := k.markup(); m != nil {
-		p["reply_markup"] = m
-	}
-	var te *tgError
-	if err := t.callRetry("editMessageText", p); err != nil && !(errors.As(err, &te) && strings.Contains(te.Desc, "not modified")) {
-		_ = t.send(chat, text, k) // the old message is gone: send a fresh one
-	}
-}
-
 func (t *Bot) answer(id, text string) {
 	p := map[string]any{"callback_query_id": id}
 	if text != "" {
-		p["text"] = text
+		p["text"] = clipRunes(text, 190)
 	}
 	_ = t.call(context.Background(), t.token(), "answerCallbackQuery", p, nil, 10*time.Second)
 }
 
 // callRetry retries once after a flood-wait or a transient failure.
-func (t *Bot) callRetry(method string, p map[string]any) error {
-	tok := t.token()
-	err := t.call(context.Background(), tok, method, p, nil, 15*time.Second)
+func (t *Bot) callRetry(method string, p map[string]any, files map[string]string, out any) error {
+	tok, wait := t.token(), 15*time.Second
+	if len(files) > 0 {
+		wait = time.Minute
+	}
+	call := func() error { return t.callFiles(context.Background(), tok, method, p, files, out, wait) }
+	err := call()
 	var te *tgError
 	switch {
 	case err == nil:
 	case errors.As(err, &te) && te.Code == 429:
 		time.Sleep(time.Duration(min(max(te.RetryAfter, 1), 30)) * time.Second)
-		err = t.call(context.Background(), tok, method, p, nil, 15*time.Second)
+		err = call()
 	case errors.As(err, &te) && te.Code >= 400 && te.Code < 500:
 		// permanent (blocked bot, bad request): no retry
 	default:
 		time.Sleep(2 * time.Second)
-		err = t.call(context.Background(), tok, method, p, nil, 15*time.Second)
+		err = call()
+	}
+	if method == "editMessageText" { // "not modified" is no failure
+		return err
 	}
 	t.mu.Lock()
 	if err == nil {
@@ -362,9 +356,10 @@ func (t *Bot) callRetry(method string, p map[string]any) error {
 		t.failed++
 	}
 	t.mu.Unlock()
-	if method == "sendMessage" {
-		t.record(err)
+	if te = nil; method == "sendRichMessage" && errors.As(err, &te) && te.Code < 429 {
+		return err // the ordinary message that follows says how it went
 	}
+	t.record(err)
 	return err
 }
 
@@ -399,35 +394,6 @@ func (t *Bot) Enqueue(n notify.Notification) {
 
 var notifEmoji = map[string]string{"stream_live": "🔴", "stream_ended": "⏹", "rec_failed": "⚠️", "auth_error": "🔑",
 	"job_started": "⚙️", "job_done": "✅", "job_failed": "❌", "update_available": "⬆️", "disk_low": "💾", "cleanup_done": "🧹"}
-
-func (t *Bot) worker() {
-	for n := range t.q {
-		s := t.m.Store.Settings()
-		if !s.TelegramOn || s.TelegramToken == "" {
-			continue
-		}
-		title, msg := n.Text(s.TelegramLang)
-		text := notifEmoji[n.Type] + " <b>" + html.EscapeString(title) + "</b>\n" + html.EscapeString(msg)
-		var k kbd
-		if n.Type == "stream_live" {
-			if ch, ok := t.m.Store.Channel(n.Params["channel_id"]); ok {
-				var row []tgBtn
-				if s.TelegramControl && n.Params["recording"] == "" {
-					row = append(row, tgBtn{T: i18n.Default.Tr(s.TelegramLang, "tg_btn_record"), D: "rec:" + ch.ID})
-				}
-				if strings.HasPrefix(ch.URL, "http") {
-					row = append(row, tgBtn{T: i18n.Default.Tr(s.TelegramLang, "tg_btn_open"), U: ch.URL})
-				}
-				if len(row) > 0 {
-					k = kbd{row}
-				}
-			}
-		}
-		for _, uid := range s.TelegramUsers {
-			_ = t.send(uid, text, k)
-		}
-	}
-}
 
 // ------------------------------------------------------------ status / API
 

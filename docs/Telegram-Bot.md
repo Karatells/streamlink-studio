@@ -14,35 +14,59 @@ The bot answers only the people on the list and only in private chats. Everyone 
 
 **Allow control from Telegram** decides whether the bot may change anything. When it is off, the bot only shows information.
 
-## Commands
+## A stream is one message
+
+When a stream starts, the bot sends a card, and the same message follows the stream:
+
+1. **Live**: the title and a button to record, or a note that the recording starts by itself.
+2. **Recording**: how long, how big, the quality, the free space and a fresh picture, with a button to stop. It is updated about once a minute, without a sound.
+3. **Being prepared**: the video is converted.
+4. **Ready**: the finished video with a picture, its length, size and best moments, and the buttons *Keep* and *To the trash*. This one comes as a new message with a sound, and the old card disappears.
+
+A recording that was started by hand gets a silent card. A card that you delete does not come back. After a restart of the panel the cards go on.
+
+## Menu
+
+`/menu` opens a menu that stays in one message: channels, recordings, processing, disk and your settings.
+
+- **Send a link** to a channel, and the bot asks whether to add it, with recording or only with notifications.
+- **Send any other text**, and the bot looks for it in the recordings: a title, a name or a date.
+- **To the trash** works at once, and *Bring back* is right there. The trash can be opened and emptied, the bot asks before it deletes anything for good. How long videos stay in the trash is set in [Storage](Storage-and-Cleaning.md).
 
 | Command | What it does |
 |---|---|
-| `/status` | overview |
+| `/menu` | the menu |
 | `/dashboard` | live dashboard, see below |
 | `/channels` | channels; press one to record, stop or check it |
-| `/recording` | what is being recorded now |
-| `/recordings`, `/recordings name` | videos, of one streamer if you add the name; they can be kept or deleted |
-| `/stats` | statistics |
+| `/recordings`, `/recordings name` | videos, or a search |
+| `/trash` | the trash |
 | `/jobs` | processing |
+| `/disk` | free space and what takes it |
+| `/settings` | your notifications, quiet hours and language |
+| `/add <address>` | add a channel that is recorded |
+| `/stats` | statistics |
 | `/log`, `/log all` | problems from the event log, or all entries |
 | `/notifications` | recent notifications |
 | `/health` | health checks |
-| `/notify` | choose which notifications the bot sends |
-| `/add <address>` | add a channel |
 | `/whoami` | your ID |
 | `/help` | list of commands |
 
-> [!WARNING]
-> Videos deleted from Telegram do not go to the trash. The bot asks for a confirmation.
+## Settings of each person
 
-A message about a stream has buttons to record it and to open it.
+Everybody on the list has their own `/settings`:
+
+- each group of notifications comes with a sound, without it or not at all
+- in quiet hours everything comes without a sound. The hours are those of the server, and the bot shows its time
+- the language of the bot
+
+The table in **Settings → Notifications** comes first: what is switched off for Telegram there cannot be switched on in the bot.
 
 ## Dashboard
 
-`/dashboard` sends a [Telegram widget](https://core.telegram.org/bots/widgets) with the state of the channels, buttons to record and stop, free disk space and running jobs. It updates by itself when something changes. A new `/dashboard` replaces the old one. If your Telegram does not support widgets, the bot sends the ordinary status and says why.
+`/dashboard` sends a [Telegram widget](https://core.telegram.org/bots/widgets) with the state of the channels, buttons to record and stop, free disk space and running jobs. It updates by itself when something changes. A new `/dashboard` replaces the old one. If your Telegram does not support widgets, the bot sends the menu and says why.
 
 ## Good to know
 
 - The token is never shown again and is masked in errors.
+- Pictures and tables need a recent Telegram. If your own Bot API server is too old for them, the bot sends ordinary text.
 - Commands sent while the panel was off are skipped, not carried out later.

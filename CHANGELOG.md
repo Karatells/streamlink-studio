@@ -2,6 +2,13 @@
 
 Versions that can be installed are on the [releases page](https://github.com/Karatells/streamlink-studio/releases).
 
+## Unreleased
+
+- **Telegram: one message for a stream.** It appears when the stream starts, shows the recording with a fresh picture and ends as the finished video with its length, size and best moments
+- **Telegram: a menu in one message** with channels, recordings with pictures, processing, disk space and settings. Send a link to add a channel, or any text to search the recordings
+- **Telegram: deleted videos go to the trash** and can be put back with one press. The trash can be opened and emptied from the bot
+- **Telegram: own settings for everybody on the list**: which notifications come with a sound, silently or not at all, quiet hours and the language
+
 ## v1.2.1 (2026-12-31)
 
 - **New player**: the timeline is the line of chat activity, and the chat is beside the video or over its darkened part, in full screen too. Moments and cutting are below the video

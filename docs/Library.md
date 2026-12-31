@@ -35,6 +35,6 @@ The panel asks whether to move the video to the trash or to delete it forever. *
 
 Videos stay in the trash for 3 days (1 to 365 in the settings) and take up space all that time. **Bring back** returns a video to its old place.
 
-These deletions go **past the trash**: automatic cleaning, deleting over FTP and deleting from Telegram.
+These deletions go **past the trash**: automatic cleaning and deleting over FTP.
 
 A video that is being recorded or processed cannot be deleted or moved.

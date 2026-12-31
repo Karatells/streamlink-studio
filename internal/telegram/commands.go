@@ -5,24 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/i18n"
-	"github.com/Karatells/streamlink-studio/internal/notify"
 	"github.com/Karatells/streamlink-studio/internal/store"
 	"github.com/Karatells/streamlink-studio/internal/studio"
 	"github.com/Karatells/streamlink-studio/internal/util"
-	"github.com/Karatells/streamlink-studio/internal/version"
 )
 
-var tgMenu = []string{"status", "dashboard", "channels", "recording", "recordings", "stats", "jobs", "log", "notifications", "health", "notify", "add", "help"}
-
-const tgPageSize = 8
+var tgMenu = []string{"menu", "dashboard", "channels", "recordings", "trash", "jobs", "disk", "settings", "add", "stats", "log", "notifications", "health", "help"}
 
 func esc(s string) string { return html.EscapeString(s) }
 
@@ -32,18 +26,6 @@ func (t *Bot) tr(s store.Settings, key string, kv ...string) string {
 		vars[kv[i]] = kv[i+1]
 	}
 	return i18n.Default.Fill(s.TelegramLang, key, vars)
-}
-
-func tgDur(d time.Duration) string {
-	d = d.Round(time.Second)
-	h, m, sec := int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60
-	switch {
-	case h >= 24:
-		return fmt.Sprintf("%dd %dh", h/24, h%24)
-	case h > 0:
-		return fmt.Sprintf("%dh %02dm", h, m)
-	}
-	return fmt.Sprintf("%dm %02ds", m, sec)
 }
 
 func tgTime(ts time.Time) string { return ts.Local().Format("02 Jan 15:04") }
@@ -99,61 +81,85 @@ func (t *Bot) onMessage(s store.Settings, m *tgMessage) {
 		}
 		t.mu.Unlock()
 		if !recent {
-			_ = t.send(m.Chat.ID, t.tr(s, "tg_denied", "id", strconv.FormatInt(uid, 10)), nil)
+			_, _ = t.put(uid, 0, text(t.tr(s, "tg_denied", "id", strconv.FormatInt(uid, 10)), nil), false)
 		}
 		return
 	}
-	if !strings.HasPrefix(strings.TrimSpace(m.Text), "/") {
-		_ = t.send(m.Chat.ID, t.tr(s, "tg_unknown"), nil)
-		return
+	s = t.as(s, uid)
+	sc := screen{}
+	if strings.HasPrefix(strings.TrimSpace(m.Text), "/") {
+		cmd, arg := splitCmd(m.Text)
+		sc = t.run(s, uid, cmd, arg)
+	} else {
+		sc = t.onText(s, uid, m.Text)
 	}
-	cmd, arg := splitCmd(m.Text)
-	text, k := t.run(s, m.Chat.ID, cmd, arg)
-	if text != "" {
-		_ = t.send(m.Chat.ID, text, k)
+	if !sc.empty() {
+		_, _ = t.put(uid, 0, sc, false)
 	}
 }
+
+func text(raw string, k kbd) screen { return screen{raw: raw, kbd: k} }
 
 // run executes a command and returns the reply.
-func (t *Bot) run(s store.Settings, chat int64, cmd, arg string) (string, kbd) {
+func (t *Bot) run(s store.Settings, chat int64, cmd, arg string) screen {
 	switch cmd {
-	case "start", "help":
-		return t.viewHelp(s)
+	case "start", "menu", "status":
+		return t.homeScreen(s)
+	case "help":
+		return text(t.viewHelp(s))
 	case "whoami":
-		return t.tr(s, "tg_whoami", "id", strconv.FormatInt(chat, 10)), nil
-	case "status":
-		return t.viewStatus(s)
+		return text(t.tr(s, "tg_whoami", "id", strconv.FormatInt(chat, 10)), nil)
 	case "dashboard", "widget":
 		t.cmdDashboard(s, chat)
-		return "", nil
-	case "channels":
-		return t.viewChannels(s)
-	case "recording":
-		return t.viewRecording(s)
+		return screen{}
+	case "channels", "recording":
+		return t.channelsScreen(s, 0)
 	case "recordings":
-		return t.viewRecordings(s, chat, arg, 0, true)
-	case "stats":
-		return t.viewStats(s)
-	case "jobs":
-		return t.viewJobs(s)
-	case "log":
-		return t.viewLog(s, arg)
-	case "notifications":
-		return t.viewNotifications(s)
-	case "health":
-		return t.viewHealth(s)
-	case "notify":
-		return t.viewNotify(s)
-	case "add":
-		if !s.TelegramControl {
-			return t.tr(s, "tg_ro"), nil
+		if arg == "" {
+			return t.libraryScreen(s, chat, 0, "")
 		}
-		return t.cmdAdd(s, arg)
+		t.mu.Lock()
+		t.found[chat] = arg
+		t.mu.Unlock()
+		return t.libraryScreen(s, chat, 0, filterFound)
+	case "trash":
+		return t.trashScreen(s, 0, "")
+	case "stats":
+		return text(t.viewStats(s))
+	case "jobs":
+		return t.jobsScreen(s)
+	case "disk":
+		return t.diskScreen(s)
+	case "log":
+		return text(t.viewLog(s, arg))
+	case "notifications":
+		return text(t.viewNotifications(s))
+	case "health":
+		return text(t.viewHealth(s))
+	case "settings", "notify":
+		return t.settingsScreen(s, chat)
+	case "add":
+		switch {
+		case !s.TelegramControl:
+			return text(t.tr(s, "tg_ro"), nil)
+		case arg == "":
+			return text(esc(t.tr(s, "tg_add_usage")), nil)
+		}
+		if sc := t.offer(s, chat, arg); sc.list != nil || len(sc.kbd) == 0 || !strings.HasPrefix(sc.kbd[0][0].D, "a:r:") {
+			return sc // a bad link, or a channel that is there already
+		}
+		t.mu.Lock()
+		key := hashRef(t.links[chat])
+		t.mu.Unlock()
+		return t.addLink(s, chat, "r", key)
 	}
-	return t.tr(s, "tg_unknown"), nil
+	return text(t.tr(s, "tg_unknown"), nil)
 }
 
-// ------------------------------------------------------------ callbacks
+// ------------------------------------------------------------ buttons
+
+// slow screens and those without a note stop the waiting mark of the button first.
+var answerFirst = map[string]bool{"h": true, "c": true, "chl": true, "ch": true, "l": true, "rp": true, "f": true, "i": true, "b": true, "j": true, "dk": true, "st": true, "w": true, "r": true}
 
 func (t *Bot) onCallback(s store.Settings, cb *tgCallback) {
 	if cb.Message == nil || cb.Message.Chat.Type != "private" || cb.Message.Chat.ID != cb.From.ID {
@@ -163,126 +169,26 @@ func (t *Bot) onCallback(s store.Settings, cb *tgCallback) {
 		t.answer(cb.ID, "")
 		return
 	}
-	chat, msg := cb.Message.Chat.ID, cb.Message.MessageID
-	verb, arg, _ := strings.Cut(cb.Data, ":")
-	show := func(text string, k kbd) { t.edit(chat, msg, text, k) }
-	control := func() bool {
-		if s.TelegramControl {
-			return true
-		}
-		t.answer(cb.ID, t.tr(s, "tg_ro"))
-		return false
+	uid, msg := cb.From.ID, cb.Message.MessageID
+	s = t.as(s, uid)
+	data, fresh := strings.CutPrefix(cb.Data, "+")
+	verb, _, _ := strings.Cut(data, ":")
+	if answerFirst[verb] {
+		t.answer(cb.ID, "")
 	}
-	switch verb {
-	case "r": // refresh a read-only view
-		text, k := t.run(s, chat, arg, "")
-		t.answer(cb.ID, "")
-		show(text, k)
-	case "ch":
-		t.answer(cb.ID, "")
-		show(t.chCard(s, arg, ""))
-	case "chl":
-		t.answer(cb.ID, "")
-		show(t.viewChannels(s))
-	case "rec", "stop", "chk":
-		if !control() {
-			return
-		}
-		note := t.channelAction(s, verb, arg)
+	sc, note := t.press(s, uid, data)
+	if !answerFirst[verb] {
 		t.answer(cb.ID, note)
-		show(t.chCard(s, arg, note))
-	case "rp": // recordings page
-		page, _ := strconv.Atoi(arg)
-		t.answer(cb.ID, "")
-		show(t.viewRecordings(s, chat, "", page, false))
-	case "rf":
-		t.answer(cb.ID, "")
-		show(t.fileCard(s, chat, arg, ""))
-	case "fd":
-		if !control() {
-			return
-		}
-		name, ok := t.pick(chat, arg)
-		if !ok {
-			t.answer(cb.ID, t.tr(s, "tg_file_expired"))
-			return
-		}
-		t.answer(cb.ID, "")
-		show(t.tr(s, "tg_file_del_confirm", "name", esc(name)), kbd{{{T: t.tr(s, "tg_btn_confirm"), D: "fy:" + arg}, {T: t.tr(s, "tg_btn_cancel"), D: "rf:" + arg}}})
-	case "fy":
-		if !control() {
-			return
-		}
-		name, ok := t.pick(chat, arg)
-		if !ok {
-			t.answer(cb.ID, t.tr(s, "tg_file_expired"))
-			return
-		}
-		if err := t.deleteRecording(name); err != nil {
-			t.answer(cb.ID, err.Error())
-			return
-		}
-		t.answer(cb.ID, t.tr(s, "tg_file_deleted", "name", name))
-		show(t.viewRecordings(s, chat, "", 0, false))
-	case "fs":
-		if !control() {
-			return
-		}
-		name, ok := t.pick(chat, arg)
-		if !ok {
-			t.answer(cb.ID, t.tr(s, "tg_file_expired"))
-			return
-		}
-		res, err := t.m.SaveRecordings([]string{name}, "")
-		if err == nil && len(res.Failed) > 0 {
-			err = errors.New(res.Failed[0].Error)
-		}
-		if err != nil {
-			t.answer(cb.ID, err.Error())
-			return
-		}
-		t.answer(cb.ID, t.tr(s, "tg_file_saved"))
-		show(t.viewRecordings(s, chat, "", 0, false))
-	case "nt", "nta", "ntn":
-		if !control() {
-			return
-		}
-		cur := map[string]bool{}
-		for _, ty := range notify.Types {
-			cur[ty] = tgTypeOn(s, ty)
-		}
-		switch verb {
-		case "nta":
-			for k := range cur {
-				cur[k] = true
-			}
-		case "ntn":
-			for k := range cur {
-				cur[k] = false
-			}
-		default:
-			if notify.ValidType(arg) {
-				cur[arg] = !cur[arg]
-			}
-		}
-		list := []string{}
-		for _, ty := range notify.Types {
-			if cur[ty] {
-				list = append(list, ty)
-			}
-		}
-		s.TelegramTypes = list
-		fresh := t.m.Store.Settings() // do not overwrite unrelated settings changed meanwhile
-		fresh.TelegramTypes = list
-		if err := t.m.Store.SetSettings(fresh); err != nil {
-			t.answer(cb.ID, err.Error())
-			return
-		}
-		t.answer(cb.ID, "")
-		show(t.viewNotify(fresh))
-	default:
-		t.answer(cb.ID, "")
 	}
+	if sc.empty() {
+		return
+	}
+	if !fresh {
+		if _, err := t.put(uid, msg, sc, true); !errors.Is(err, errGone) {
+			return
+		}
+	}
+	_, _ = t.put(uid, 0, sc, true)
 }
 
 func (t *Bot) channelAction(s store.Settings, verb, id string) string {
@@ -309,20 +215,6 @@ func (t *Bot) channelAction(s store.Settings, verb, id string) string {
 	return t.tr(s, "tg_err", "error", err.Error())
 }
 
-func (t *Bot) deleteRecording(name string) error {
-	if !fsutil.SafeName(name) {
-		return fmt.Errorf("invalid file name")
-	}
-	if err := t.m.BusyErr(name); err != nil {
-		return err
-	}
-	if err := t.m.RemoveRecording(name); err != nil {
-		return err
-	}
-	t.m.Log.Add(store.Channel{}, "system", "info", "recording deleted from Telegram: "+name, "")
-	return nil
-}
-
 // ------------------------------------------------------------ views
 
 func (t *Bot) viewHelp(s store.Settings) (string, kbd) {
@@ -340,300 +232,7 @@ func (t *Bot) viewHelp(s store.Settings) (string, kbd) {
 	return b.String(), nil
 }
 
-func statusIcon(st string) string {
-	switch st {
-	case studio.StatusRecording:
-		return "🔴"
-	case studio.StatusLive:
-		return "🟢"
-	case studio.StatusAuthError:
-		return "🔑"
-	case studio.StatusError:
-		return "⚠️"
-	case studio.StatusChecking:
-		return "🔄"
-	}
-	return "⚪"
-}
-
 var healthIcon = map[string]string{"ok": "🟢", "warn": "🟡", "error": "🔴"}
-
-func (t *Bot) viewStatus(s store.Settings) (string, kbd) {
-	var live, rec, total int
-	var recLines []string
-	for _, ch := range t.m.Store.Channels() {
-		v := t.m.View(ch)
-		total++
-		switch v.Status {
-		case studio.StatusRecording:
-			rec++
-			live++
-			d := ""
-			if v.RecordingSince != nil {
-				d = tgDur(time.Since(*v.RecordingSince))
-			}
-			recLines = append(recLines, "   • "+esc(v.DisplayName)+" · "+d)
-		case studio.StatusLive:
-			live++
-		}
-	}
-	h := t.m.Health()
-	running, queued := 0, 0
-	for _, j := range t.m.Jobs() {
-		switch j.Status {
-		case "running":
-			running++
-		case "queued":
-			queued++
-		}
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s <b>Streamlink Studio</b> %s\n", healthIcon[h.Status], esc(version.Version))
-	b.WriteString(esc(t.tr(s, "hc_overall_"+h.Status)) + "\n\n")
-	b.WriteString(esc(t.tr(s, "tg_status_channels", "total", strconv.Itoa(total), "live", strconv.Itoa(live), "rec", strconv.Itoa(rec))) + "\n")
-	for _, l := range recLines {
-		b.WriteString(l + "\n")
-	}
-	if running+queued > 0 {
-		b.WriteString(esc(t.tr(s, "tg_status_jobs", "running", strconv.Itoa(running), "queued", strconv.Itoa(queued))) + "\n")
-	}
-	if d := fsutil.Disk(t.m.Config.RecDir); d != nil && d.Total > 0 {
-		b.WriteString(esc(t.tr(s, "tg_status_disk", "free", util.FormatBytes(int64(d.Free)), "total", util.FormatBytes(int64(d.Total)), "pct", fmt.Sprintf("%.0f", float64(d.Free)/float64(d.Total)*100))) + "\n")
-	}
-	if u := t.m.Notes.Summary()["unread"]; u > 0 {
-		b.WriteString(esc(t.tr(s, "tg_status_unread", "n", strconv.FormatInt(u, 10))) + "\n")
-	}
-	if t.upd != nil && t.upd.Available() {
-		b.WriteString(esc(t.tr(s, "tg_status_update")) + "\n")
-	}
-	b.WriteString(esc(t.tr(s, "tg_status_uptime", "uptime", tgDur(time.Since(studio.ProcessStart)))))
-	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:status"}}}
-}
-
-func (t *Bot) viewChannels(s store.Settings) (string, kbd) {
-	chs := t.m.Store.Channels()
-	if len(chs) == 0 {
-		return t.tr(s, "tg_channels_none"), nil
-	}
-	var b strings.Builder
-	b.WriteString("<b>" + esc(t.tr(s, "tg_channels_title")) + "</b>\n")
-	var k kbd
-	var row []tgBtn
-	for i, ch := range chs {
-		if i >= 40 {
-			break
-		}
-		v := t.m.View(ch)
-		fmt.Fprintf(&b, "%s %s <i>%s</i>\n", statusIcon(v.Status), esc(v.DisplayName), esc(v.Plugin))
-		row = append(row, tgBtn{T: statusIcon(v.Status) + " " + v.DisplayName, D: "ch:" + ch.ID})
-		if len(row) == 2 {
-			k, row = append(k, row), nil
-		}
-	}
-	if len(row) > 0 {
-		k = append(k, row)
-	}
-	return b.String(), append(k, []tgBtn{{T: t.tr(s, "tg_btn_refresh"), D: "r:channels"}})
-}
-
-func (t *Bot) chCard(s store.Settings, id, note string) (string, kbd) {
-	ch, ok := t.m.Store.Channel(id)
-	if !ok {
-		return t.tr(s, "tg_not_found"), nil
-	}
-	v := t.m.View(ch)
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s <b>%s</b> <i>%s</i>\n", statusIcon(v.Status), esc(v.DisplayName), esc(v.Plugin))
-	fmt.Fprintf(&b, "%s\n", esc(t.tr(s, "tg_st_"+v.Status)))
-	if v.Title != "" {
-		fmt.Fprintf(&b, "📝 %s\n", esc(v.Title))
-	}
-	ar := t.tr(s, "off")
-	if v.AutoRecord {
-		ar = t.tr(s, "on")
-	}
-	fmt.Fprintf(&b, "%s: <b>%s</b>", esc(t.tr(s, "auto_rec")), esc(ar))
-	if v.Quality != "" {
-		fmt.Fprintf(&b, " · %s", esc(v.Quality))
-	}
-	b.WriteString("\n")
-	if v.RecordingSince != nil {
-		fmt.Fprintf(&b, "⏺ %s · %s\n", esc(tgDur(time.Since(*v.RecordingSince))), esc(v.RecordingQuality))
-	}
-	if v.LastCheck != nil {
-		fmt.Fprintf(&b, "🕒 %s\n", esc(tgTime(*v.LastCheck)))
-	}
-	if v.Error != "" {
-		fmt.Fprintf(&b, "⚠️ %s\n", esc(v.Error))
-	}
-	if note != "" {
-		fmt.Fprintf(&b, "\n<i>%s</i>", esc(note))
-	}
-	var act []tgBtn
-	if s.TelegramControl {
-		switch v.Status {
-		case studio.StatusRecording:
-			act = append(act, tgBtn{T: t.tr(s, "tg_btn_stop"), D: "stop:" + id})
-		case studio.StatusLive:
-			act = append(act, tgBtn{T: t.tr(s, "tg_btn_record"), D: "rec:" + id})
-		}
-		act = append(act, tgBtn{T: t.tr(s, "tg_btn_check"), D: "chk:" + id})
-	}
-	k := kbd{}
-	if len(act) > 0 {
-		k = append(k, act)
-	}
-	nav := []tgBtn{{T: t.tr(s, "tg_btn_back"), D: "chl:"}}
-	if strings.HasPrefix(ch.URL, "http") {
-		nav = append(nav, tgBtn{T: t.tr(s, "tg_btn_open"), U: ch.URL})
-	}
-	return b.String(), append(k, nav)
-}
-
-func (t *Bot) viewRecording(s store.Settings) (string, kbd) {
-	var b strings.Builder
-	n := 0
-	for _, ch := range t.m.Store.Channels() {
-		v := t.m.View(ch)
-		if v.Status != studio.StatusRecording {
-			continue
-		}
-		n++
-		var size int64
-		if fi, err := os.Stat(filepath.Join(t.m.Config.RecDir, v.RecordingFile)); err == nil {
-			size = fi.Size()
-		}
-		d := ""
-		if v.RecordingSince != nil {
-			d = tgDur(time.Since(*v.RecordingSince))
-		}
-		fmt.Fprintf(&b, "🔴 <b>%s</b> <i>%s</i>\n   %s · %s · %s\n", esc(v.DisplayName), esc(v.Plugin), esc(d), esc(util.FormatBytes(size)), esc(v.RecordingQuality))
-	}
-	if n == 0 {
-		return t.tr(s, "tg_rec_none"), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:recording"}}}
-	}
-	return "<b>" + esc(t.tr(s, "tg_rec_title")) + "</b>\n" + b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:recording"}}}
-}
-
-func (t *Bot) setPicks(chat int64, p *pickList) {
-	t.mu.Lock()
-	t.picks[chat] = p
-	for id, o := range t.picks { // forget stale lists
-		if time.Since(o.at) > time.Hour {
-			delete(t.picks, id)
-		}
-	}
-	t.mu.Unlock()
-}
-
-func (t *Bot) pick(chat int64, idx string) (string, bool) {
-	i, err := strconv.Atoi(idx)
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	p := t.picks[chat]
-	if err != nil || p == nil || time.Since(p.at) > 30*time.Minute || i < 0 || i >= len(p.names) {
-		return "", false
-	}
-	return p.names[i], true
-}
-
-func (t *Bot) viewRecordings(s store.Settings, chat int64, filter string, page int, fresh bool) (string, kbd) {
-	var pl *pickList
-	t.mu.Lock()
-	pl = t.picks[chat]
-	t.mu.Unlock()
-	if fresh || pl == nil {
-		pl = &pickList{filter: strings.ToLower(filter)}
-	}
-	var items []studio.RecInfo
-	for _, r := range t.m.ListRecordings() {
-		if pl.filter == "" || strings.Contains(strings.ToLower(r.Streamer), pl.filter) || strings.Contains(strings.ToLower(r.Name), pl.filter) {
-			items = append(items, r)
-		}
-	}
-	if len(items) == 0 {
-		return t.tr(s, "tg_files_none"), nil
-	}
-	pages := (len(items) + tgPageSize - 1) / tgPageSize
-	page = max(0, min(page, pages-1))
-	pl.names, pl.page, pl.at = make([]string, len(items)), page, time.Now()
-	var total int64
-	for i, r := range items {
-		pl.names[i] = r.Name
-		total += r.Size
-	}
-	t.setPicks(chat, pl)
-	var b strings.Builder
-	fmt.Fprintf(&b, "<b>%s</b>\n", esc(t.tr(s, "tg_files_title", "count", strconv.Itoa(len(items)), "size", util.FormatBytes(total), "page", strconv.Itoa(page+1), "pages", strconv.Itoa(pages))))
-	var k kbd
-	var row []tgBtn
-	for i := page * tgPageSize; i < len(items) && i < (page+1)*tgPageSize; i++ {
-		r := items[i]
-		rc := ""
-		if r.Recording {
-			rc = "🔴 "
-		}
-		fmt.Fprintf(&b, "%d. %s%s%s\n    %s · %s · %s\n", i-page*tgPageSize+1, rc, "", esc(r.Streamer), esc(util.FormatBytes(r.Size)), esc(tgTime(r.Started)), esc(r.Ext))
-		row = append(row, tgBtn{T: strconv.Itoa(i - page*tgPageSize + 1), D: "rf:" + strconv.Itoa(i)})
-		if len(row) == 4 {
-			k, row = append(k, row), nil
-		}
-	}
-	if len(row) > 0 {
-		k = append(k, row)
-	}
-	var nav []tgBtn
-	if page > 0 {
-		nav = append(nav, tgBtn{T: "◀", D: "rp:" + strconv.Itoa(page-1)})
-	}
-	nav = append(nav, tgBtn{T: t.tr(s, "tg_btn_refresh"), D: "rp:" + strconv.Itoa(page)})
-	if page < pages-1 {
-		nav = append(nav, tgBtn{T: "▶", D: "rp:" + strconv.Itoa(page+1)})
-	}
-	return b.String(), append(k, nav)
-}
-
-func (t *Bot) fileCard(s store.Settings, chat int64, idx, note string) (string, kbd) {
-	name, ok := t.pick(chat, idx)
-	if !ok {
-		return t.tr(s, "tg_file_expired"), nil
-	}
-	var info *studio.RecInfo
-	for _, r := range t.m.ListRecordings() {
-		if r.Name == name {
-			r := r
-			info = &r
-			break
-		}
-	}
-	if info == nil {
-		return t.tr(s, "tg_file_expired"), nil
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "🎞 <b>%s</b>\n%s", esc(info.Name), esc(info.Streamer))
-	if info.Platform != "" {
-		fmt.Fprintf(&b, " <i>%s</i>", esc(info.Platform))
-	}
-	fmt.Fprintf(&b, "\n%s · %s\n", esc(util.FormatBytes(info.Size)), esc(tgTime(info.Started)))
-	if info.Title != "" {
-		fmt.Fprintf(&b, "📝 %s\n", esc(info.Title))
-	}
-	if info.Recording {
-		b.WriteString("🔴 " + esc(t.tr(s, "tg_file_busy")) + "\n")
-	}
-	var k kbd
-	if s.TelegramControl && !info.Recording {
-		save := t.tr(s, "tg_btn_save")
-		k = append(k, []tgBtn{{T: save, D: "fs:" + idx}, {T: t.tr(s, "tg_btn_delete"), D: "fd:" + idx}})
-	}
-	t.mu.Lock()
-	pg := 0
-	if p := t.picks[chat]; p != nil {
-		pg = p.page
-	}
-	t.mu.Unlock()
-	return b.String(), append(k, []tgBtn{{T: t.tr(s, "tg_btn_back"), D: "rp:" + strconv.Itoa(pg)}})
-}
 
 type tgStats struct {
 	Disk    *fsutil.DiskStat `json:"disk"`
@@ -715,31 +314,7 @@ func (t *Bot) viewStats(s store.Settings) (string, kbd) {
 		line("tg_stats_server", "load", fmt.Sprintf("%.2f", st.System.Load1), "cpus", strconv.Itoa(st.System.CPUs),
 			"mem", util.FormatBytes(int64(st.System.MemTotal-st.System.MemAvail)), "memtotal", util.FormatBytes(int64(st.System.MemTotal)), "app", util.FormatBytes(int64(st.System.AppMem)))
 	}
-	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:stats"}}}
-}
-
-func (t *Bot) viewJobs(s store.Settings) (string, kbd) {
-	jobs := t.m.Jobs()
-	if len(jobs) == 0 {
-		return t.tr(s, "tg_jobs_none"), nil
-	}
-	var b strings.Builder
-	b.WriteString("<b>⚙️ " + esc(t.tr(s, "tg_jobs_title")) + "</b>\n")
-	for i, j := range jobs {
-		if i >= 8 {
-			break
-		}
-		icon := map[string]string{"queued": "⏳", "running": "⚙️", "done": "✅", "error": "❌"}[j.Status]
-		pct := ""
-		if j.Status == "running" && j.Progress >= 0 {
-			pct = fmt.Sprintf(" %.0f%%", j.Progress*100)
-		}
-		fmt.Fprintf(&b, "%s <b>%s</b>%s\n    %s → %s\n", icon, esc(t.tr(s, "job_"+j.Type)), pct, esc(j.Input), esc(j.Output))
-		if j.Error != "" {
-			fmt.Fprintf(&b, "    <i>%s</i>\n", esc(j.Error))
-		}
-	}
-	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:jobs"}}}
+	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:stats"}, {T: t.tr(s, "tgm_home"), D: "h"}}}
 }
 
 func (t *Bot) viewLog(s store.Settings, arg string) (string, kbd) {
@@ -764,7 +339,7 @@ func (t *Bot) viewLog(s store.Settings, arg string) (string, kbd) {
 		}
 		fmt.Fprintf(&b, "%s %s <b>%s</b>%s\n    %s\n", map[string]string{"info": "ℹ️", "warn": "⚠️", "error": "❌"}[e.Level], esc(tgTime(e.Last)), esc(who), rep, esc(e.Msg))
 	}
-	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:log"}}}
+	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:log"}, {T: t.tr(s, "tgm_home"), D: "h"}}}
 }
 
 func (t *Bot) viewNotifications(s store.Settings) (string, kbd) {
@@ -781,7 +356,7 @@ func (t *Bot) viewNotifications(s store.Settings) (string, kbd) {
 		_, msg := n.Text(s.TelegramLang)
 		fmt.Fprintf(&b, "%s %s\n    %s\n", notifEmoji[n.Type], esc(tgTime(n.Time)), esc(msg))
 	}
-	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:notifications"}}}
+	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:notifications"}, {T: t.tr(s, "tgm_home"), D: "h"}}}
 }
 
 func (t *Bot) viewHealth(s store.Settings) (string, kbd) {
@@ -799,41 +374,5 @@ func (t *Bot) viewHealth(s store.Settings) (string, kbd) {
 		}
 		b.WriteString("\n")
 	}
-	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:health"}}}
-}
-
-func (t *Bot) viewNotify(s store.Settings) (string, kbd) {
-	var k kbd
-	for _, ty := range notify.Types {
-		mark := "⬜"
-		if tgTypeOn(s, ty) {
-			mark = "✅"
-		}
-		k = append(k, []tgBtn{{T: mark + " " + notifEmoji[ty] + " " + t.tr(s, "ntf_type_"+ty), D: "nt:" + ty}})
-	}
-	k = append(k, []tgBtn{{T: t.tr(s, "tg_notify_all"), D: "nta:"}, {T: t.tr(s, "tg_notify_none"), D: "ntn:"}})
-	text := t.tr(s, "tg_notify_title")
-	if !s.TelegramControl {
-		text += "\n\n" + t.tr(s, "tg_ro")
-	}
-	return esc(text), k
-}
-
-func (t *Bot) cmdAdd(s store.Settings, arg string) (string, kbd) {
-	if arg == "" {
-		return esc(t.tr(s, "tg_add_usage")), nil
-	}
-	ch := store.Channel{ID: store.NewID(), AuthMode: "global", AutoRecord: true, CreatedAt: time.Now()}
-	u := arg
-	if err := studio.ApplyInput(&ch, studio.ChannelInput{URL: &u}); err != nil {
-		return esc(t.tr(s, "tg_add_err", "error", err.Error())), nil
-	}
-	if ch.Plugin == "" {
-		ch.Plugin = store.DetectPlatform(ch.URL)
-	}
-	if err := t.m.Store.PutChannel(ch); err != nil {
-		return esc(t.tr(s, "tg_add_err", "error", err.Error())), nil
-	}
-	t.m.Log.Add(ch, "system", "info", "channel added from Telegram", "")
-	return esc(t.tr(s, "tg_add_ok", "name", store.StreamerName(ch))), kbd{{{T: store.StreamerName(ch), D: "ch:" + ch.ID}}}
+	return b.String(), kbd{{{T: t.tr(s, "tg_btn_refresh"), D: "r:health"}, {T: t.tr(s, "tgm_home"), D: "h"}}}
 }
