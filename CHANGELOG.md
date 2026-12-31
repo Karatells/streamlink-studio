@@ -8,6 +8,7 @@ Versions that can be installed are on the [releases page](https://github.com/Kar
 - **Watch while it records**: a running recording can be watched from the beginning, with a button to go to live. `.ts` files play in the browser without converting
 - **Watch history**: a video goes on from the place where you stopped, and the library shows how much has been watched. It can be switched off or cleared in *Settings → Look and app*
 - **Emotes in the chat** are pictures: those of Twitch, the streamer's own ones too, and those of 7TV, BetterTTV and FrankerFaceZ. Old recordings get them as well. It can be switched off in *Settings → Recording*
+- **Replies in the chat** show who is answered and the message; press it to go to the original. For chats recorded from now on
 - **Links in the chat** are small buttons with the name of the site, they open in a new tab
 - **What is new** is shown before an update for every build: nightly, beta and stable
 - *Sign out* asks before it signs you out

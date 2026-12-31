@@ -97,6 +97,9 @@ func toMsg(tags map[string]string, prefix, cmd string, params []string, start ti
 	if msg.Name == "" {
 		msg.Name = nick
 	}
+	if id := tags["reply-parent-msg-id"]; id != "" {
+		msg.Reply = &Reply{ID: id, User: tags["reply-parent-user-login"], Name: tags["reply-parent-display-name"], Text: cleanChatText(tags["reply-parent-msg-body"])}
+	}
 	text := ""
 	if len(params) >= 2 {
 		text = params[1]

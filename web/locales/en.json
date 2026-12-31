@@ -617,6 +617,8 @@
   "chat_found": "Found: {count}",
   "chat_start": "The start of the chat. During playback it follows the video.",
   "chat_follow": "Follows the video. Press a line to jump to it.",
+  "chat_now": "Back to the current messages",
+  "chat_reply": "Show the message that is answered",
   "act_jobs": "In progress",
   "act_events": "Events",
   "job_left": "about {time} left",

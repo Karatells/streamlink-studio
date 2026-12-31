@@ -81,3 +81,16 @@ func TestTwitchEmotes(t *testing.T) {
 		}
 	}
 }
+
+func TestReply(t *testing.T) {
+	line := `@display-name=Ann;id=b;reply-parent-display-name=Cool\sGuy;reply-parent-msg-body=what\sa\stwist\:\s1;reply-parent-msg-id=a;reply-parent-user-login=coolguy;tmi-sent-ts=1700000005000 :ann!ann@ann PRIVMSG #bob :@coolguy yes`
+	tags, prefix, cmd, params := parseIRC(line)
+	m, ok := toMsg(tags, prefix, cmd, params, time.UnixMilli(1700000000000))
+	if want := (Reply{ID: "a", User: "coolguy", Name: "Cool Guy", Text: "what a twist; 1"}); !ok || m.Reply == nil || *m.Reply != want {
+		t.Fatalf("%+v", m.Reply)
+	}
+	tags, prefix, cmd, params = parseIRC(`@id=c :ann!ann@ann PRIVMSG #bob :@coolguy hi`)
+	if m, _ = toMsg(tags, prefix, cmd, params, time.Now()); m.Reply != nil {
+		t.Error("a mention is not a reply")
+	}
+}

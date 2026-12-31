@@ -144,6 +144,15 @@ type Message struct {
 	Text   string    `json:"text"`
 	Emotes string    `json:"emotes,omitempty"`
 	ID     string    `json:"id,omitempty"`
+	Reply  *Reply    `json:"reply,omitempty"`
+}
+
+// Reply is the message that is answered. Its text is kept: it may be older than the recording.
+type Reply struct {
+	ID   string `json:"id"`
+	User string `json:"user,omitempty"`
+	Name string `json:"name,omitempty"`
+	Text string `json:"text"`
 }
 
 func fmtOffset(sec float64) string {

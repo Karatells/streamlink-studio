@@ -20,6 +20,12 @@ Subscriptions, gifts and raids are saved as events. If the connection breaks, th
 
 Chat files are moved, renamed, copied and deleted together with their video. When videos are joined, their chats are joined too.
 
+## Replies
+
+Above a reply the video page shows whom it answers and that message. Press it to see the original in the chat; **Back to the current messages** returns to the video. If the original was written before the recording began, a press shows its whole text.
+
+This needs **All data, .jsonl** and works for chats recorded by a version newer than v1.2.0.
+
 ## Emotes
 
 The video page shows emotes as pictures. The name appears when you point at one.
@@ -43,5 +49,6 @@ The panel downloads every picture once and keeps it in the folder `emotes` of th
 | `text` | the message |
 | `emotes` | positions of the emotes, as Twitch sends them |
 | `id` | identifier of the message |
+| `reply` | the message that is answered: `id`, `user`, `name`, `text` |
 
 Fields without a value are left out.

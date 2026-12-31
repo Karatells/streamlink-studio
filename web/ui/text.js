@@ -39,10 +39,10 @@ export const twitchEmotes = (text, places) => {
 };
 
 /* A link becomes a small button with its site; the whole address is in the tooltip. */
-export const chatText = (s, emote = () => '') => s.split(/(\s+)/).map((word) => {
+export const chatText = (s, emote = () => '', links = true) => s.split(/(\s+)/).map((word) => {
   const pic = word && emote(word);
   if (pic) return `<img class="em" src="api/emote/${esc(pic)}" alt="${esc(word)}" title="${esc(word)}" decoding="sync">`;
-  const l = word.includes('.') && findLink(word);
+  const l = links && word.includes('.') && findLink(word);
   if (!l || !l.url) return esc(word);
   return `${esc(word.slice(0, l.at))}<a class="lk" href="${esc(l.url.href)}" title="${esc(l.url.href)}" target="_blank" rel="noopener noreferrer">${ic('link', 14)}<span>${esc(l.url.hostname.replace(/^www\./, ''))}</span></a>${esc(word.slice(l.at + l.raw.length))}`;
 }).join('');

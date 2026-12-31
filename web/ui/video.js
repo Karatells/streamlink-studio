@@ -12,7 +12,8 @@ const opts = { sens: 'normal', mode: 'fast', dest: null }; // remembered between
 export function videoView(_, params) {
   let ref = params.get('ref') || '', tab = params.get('tab');
   let item = null, folders = [], dur = 0, moments = null, gone = false, pl = null;
-  let chatEnd = 0, chatBusy = false, chatFmt = '', held = false, chatTop = 0, shown = null, names = null; // how much of a growing chat file has been read
+  let chatEnd = 0, chatBusy = false, chatFmt = '', held = false, chatTop = 0, shown = null, names = null, pin = -1;
+  const ids = { map: new Map(), n: 0 }; // message id -> its number in lines // how much of a growing chat file has been read
   let lines = null, chatQ = '', lastChat = '', a = 0, b = 0;
   const off = new Set(); // moments the user switched off
   const root = $('#view');
@@ -48,7 +49,7 @@ export function videoView(_, params) {
     info();
     const seen = settings.watch_history ? item.watched : null;
     pl = createPlayer($('#v-pl'), { item, src: fileUrl(ref, 'stream'), start: seen && !seen.done ? seen.pos : 0,
-      chat: chatFmt ? `<label class="search">${ic('search')}<input type="search" id="c-q" placeholder="${te('chat_search')}" aria-label="${te('chat_search')}"></label><p class="muted" id="c-n"></p><div class="chat" id="c-list"><p class="empty">${te('loading')}</p></div>` : '',
+      chat: chatFmt ? `<label class="search">${ic('search')}<input type="search" id="c-q" placeholder="${te('chat_search')}" aria-label="${te('chat_search')}"></label><p class="muted" id="c-n"></p><div class="chat" id="c-list"><p class="empty">${te('loading')}</p></div>${btn(t('chat_now'), 'chat', 'id="c-now" hidden')}` : '',
       onTime: (force) => { if (!gone && pl) { followChat(force); saveSoon(); } },
       onLength: () => { if (!pl) return; dur = pl.length; if (!b || b > dur) b = dur; paintCut(); },
       onPause: () => save(), onCut: () => { tab = 'cut'; address(); drawTab(); $('.vtools').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } });
@@ -56,9 +57,10 @@ export function videoView(_, params) {
     drawTab(); activity();
     if (chatFmt) {
       $('#c-q').oninput = (e) => { chatQ = e.target.value.trim(); followChat(true); };
-      $('#c-list').addEventListener('load', () => { if (!held && !chatQ && shown) toEnd(); }, true); // a picture made a line higher
+      $('#c-list').addEventListener('load', () => { if (!held && !chatQ && shown && pin < 0) toEnd(); }, true); // a picture made a line higher
       $('#c-list').addEventListener('error', (e) => { if (e.target.alt) e.target.replaceWith(e.target.alt); }, true);
-      $('#c-list').addEventListener('scroll', (e) => { const x = e.target; if (Math.abs(x.scrollTop - chatTop) > 2) held = x.scrollHeight - x.scrollTop - x.clientHeight > 60; }); // reading older messages: do not pull them away
+      $('#c-list').addEventListener('scroll', (e) => { const x = e.target; if (Math.abs(x.scrollTop - chatTop) > 2) held = x.scrollHeight - x.scrollTop - x.clientHeight > 60; paintNow(); });
+      $('#c-now').onclick = () => followChat(true); // reading older messages: do not pull them away
       readChat();
       if (settings.chat_emotes && item.platform === 'twitch') api('GET', `/emotes?ref=${enc(ref)}`).then((r) => { if (gone) return; names = new Map(Object.entries(r.names)); const h = held; shown = null; lastChat = ''; followChat(); held = h; }).catch(() => {});
     }
@@ -92,7 +94,7 @@ export function videoView(_, params) {
     for (const l of txt.split('\n')) {
       if (!l) continue;
       if (fmt === 'jsonl') {
-        try { const m = JSON.parse(l); if (m.text !== undefined) out.push({ s: m.offset, n: m.kind === 'event' ? '' : m.name || m.user || '', x: m.text, e: m.emotes }); } catch { /* cut line */ }
+        try { const m = JSON.parse(l); if (m.text !== undefined) out.push({ s: m.offset, n: m.kind === 'event' ? '' : m.name || m.user || '', x: m.text, e: m.emotes, i: m.id, r: m.reply }); } catch { /* cut line */ }
       } else {
         const m = l.match(/^\[(\d+):(\d\d):(\d\d)\] (?:([^:*]{1,60}): )?(.*)$/);
         if (m) out.push({ s: +m[1] * 3600 + +m[2] * 60 + +m[3], n: m[4] || '', x: m[5] });
@@ -101,14 +103,43 @@ export function videoView(_, params) {
     return out;
   };
   const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  const emotesOf = (l) => (l.e && settings.chat_emotes ? twitchEmotes(l.n ? l.x : l.x.slice(l.x.indexOf(' — ') + 3), l.e) : null);
+  const lineOf = (id) => {
+    for (; ids.n < lines.length; ids.n++) if (lines[ids.n].i) ids.map.set(lines[ids.n].i, ids.n);
+    return ids.map.get(id) ?? -1;
+  };
+  const paintNow = () => { const b = $('#c-now'); if (b) b.hidden = !!chatQ || (pin < 0 && !held); };
+  /* Show the message that was answered; the chat stands still until the user returns to the video. */
+  const showLine = (n, end) => {
+    const box = $('#c-list');
+    if (chatQ) { chatQ = ''; $('#c-q').value = ''; }
+    pin = n; shown = null; lastChat = '';
+    const from = Math.max(0, n - 60);
+    box.innerHTML = lines.slice(from, Math.max(n + 1, Math.min(n + 200, end))).map(row).join('');
+    paintNow();
+    const el = box.children[n - from];
+    el.classList.add('hit');
+    box.scrollTop = el.offsetTop - box.offsetTop - box.clientHeight / 3;
+    chatTop = box.scrollTop;
+    $('button', el).focus({ preventScroll: true });
+  };
   const row = (l) => { // an event has the words of the user, with their emotes, after a dash
-    const own = l.e && settings.chat_emotes ? twitchEmotes(l.n ? l.x : l.x.slice(l.x.indexOf(' — ') + 3), l.e) : null;
-    return `<div data-s="${l.s}"><button type="button"><time>${fmtClock(l.s)}</time></button><span>${l.n ? `<b style="--h:${hue(l.n)}">${esc(l.n)}</b> ` : ''}${chatText(l.x, (w) => own?.get(w) || names?.get(w))}</span></div>`;
+    const own = emotesOf(l);
+    let quote = '', text = l.x;
+    if (l.r) {
+      const from = lines[lineOf(l.r.id)], theirs = from && emotesOf(from), who = l.r.name || l.r.user || '';
+      quote = `<button type="button" class="rep" data-r="${esc(l.r.id)}" title="${te('chat_reply')}">${ic('reply', 14)}<span>@${esc(who)}: ${chatText(l.r.text, (w) => theirs?.get(w) || names?.get(w), false)}</span></button>`;
+      const at = text.match(/^@(\S+)\s+/); // the quote says already who is answered
+      if (at && [l.r.user, l.r.name].some((n) => n?.toLowerCase() === at[1].toLowerCase())) text = text.slice(at[0].length);
+    }
+    return `<div data-s="${l.s}" ${l.i ? `data-i="${esc(l.i)}"` : ''}>${quote}<button type="button"><time>${fmtClock(l.s)}</time></button><span>${l.n ? `<b style="--h:${hue(l.n)}">${esc(l.n)}</b> ` : ''}${chatText(text, (w) => own?.get(w) || names?.get(w))}</span></div>`;
   };
   const toEnd = () => { const box = $('#c-list'); box.scrollTop = box.scrollHeight; chatTop = box.scrollTop; };
   const followChat = (force) => {
     const box = $('#c-list');
     if (!box || !lines || !pl || !box.offsetParent) return;
+    if (force) pin = -1;
+    if (pin >= 0) return;
     const now = pl.time, q = chatQ.toLowerCase();
     let show, from = 0, to = 0;
     if (q) show = lines.filter((l) => l.x.toLowerCase().includes(q) || l.n.toLowerCase().includes(q));
@@ -133,6 +164,7 @@ export function videoView(_, params) {
     lastChat = key;
     shown = to ? { from, to } : null;
     if (force) held = false;
+    paintNow();
     const top = box.scrollTop;
     $('#c-n').textContent = q ? t('chat_found', { count: show.length }) : t(now < 1 ? 'chat_start' : 'chat_follow');
     box.innerHTML = show.slice(0, 500).map(row).join('') || `<p class="empty">${te('chat_empty')}</p>`;
@@ -153,11 +185,18 @@ export function videoView(_, params) {
       const upTo = item.recording ? raw.lastIndexOf(10) + 1 : raw.length; // the last line may be half written
       chatEnd = (r.status === 206 ? from : 0) + upTo;
       const more = parse(new window.TextDecoder().decode(raw.subarray(0, upTo)), chatFmt);
-      if (!lines || r.status !== 206) shown = null;
+      if (!lines || r.status !== 206) { shown = null; ids.map.clear(); ids.n = 0; }
       lines = lines && r.status === 206 ? lines.concat(more) : more;
       followChat();
     } catch (e) { if (!lines && $('#c-list')) $('#c-list').innerHTML = `<p class="empty">${esc(e.message)}</p>`; } finally { chatBusy = false; }
   };
+  $('#v-body').addEventListener('click', (e) => {
+    const r = e.target.closest('#c-list .rep');
+    if (!r) return;
+    e.stopImmediatePropagation();
+    const n = lineOf(r.dataset.r), end = lines.indexOf(lines.find((x) => x.s > pl.time));
+    if (n >= 0) showLine(n, end < 0 ? lines.length : end); else { r.classList.toggle('open'); r.parentElement.scrollIntoView({ block: 'nearest' }); } // written before the recording: only its text is known
+  });
   $('#v-body').addEventListener('click', (e) => { const l = !e.target.closest('a') && !String(window.getSelection()) && e.target.closest('#c-list [data-s]'); if (l) { held = false; seek(+l.dataset.s, true); } });
 
   /* ---- where clips go: folders, next to the original, or a new folder */
