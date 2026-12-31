@@ -656,6 +656,8 @@
   "r_chat": "Чат Twitch",
   "r_chat_all": "Зберігати чат разом із відео",
   "r_chat_hint": "Потрібен для пошуку моментів",
+  "r_emotes": "Емодзі картинками",
+  "r_emotes_h": "Twitch, 7TV, BetterTTV і FrankerFaceZ. Панель завантажує картинки з цих сайтів і зберігає у себе",
   "fmt_txt": "Текст, .txt",
   "fmt_txt_h": "Зручно читати",
   "fmt_jsonl": "Усі дані, .jsonl",

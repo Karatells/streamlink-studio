@@ -33,6 +33,7 @@ Use a separate data folder for experiments. Never point a development build at t
 | `internal/telegram`, `ftp`, `update` | the bot, the FTP server, updates |
 | `internal/streamlink` | arguments and secrets for streamlink, checks, choice of quality |
 | `internal/chat` | Twitch chat, its files, moments |
+| `internal/emotes` | pictures and lists of chat emotes |
 | `internal/notify` | notifications and Gotify |
 | `internal/store` | settings and channels in `studio.json` |
 | `internal/auth`, `eventlog`, `metrics`, `i18n`, `version` | sign-in, log, counters, translations, version |

@@ -49,6 +49,7 @@ type SettingsView struct {
 
 	ChatAll     bool     `json:"chat_all"`
 	ChatFormats []string `json:"chat_formats"`
+	ChatEmotes  bool     `json:"chat_emotes"`
 
 	RetainDays    int    `json:"retain_days"`
 	RetainMaxGB   int    `json:"retain_max_gb"`
@@ -90,7 +91,7 @@ func settingsView(s store.Settings) SettingsView {
 	if s.ChatFormats == nil {
 		cf = []string{"txt"}
 	}
-	return SettingsView{TrashDays: studio.TrashDays(s), DeleteMode: util.OrDefault(s.DeleteMode, "ask"), RetainDays: s.RetainDays, RetainMaxGB: s.RetainMaxGB, MinFreeGB: s.MinFreeGB, MinFreeAction: studio.RulesFrom(s).Action, RetainAuto: s.RetainAuto, ChatAll: s.ChatAll, ChatFormats: cf, FTPOn: s.FTPOn, FTPPort: port, FTPUser: s.FTPUser, HasFTPPass: s.FTPPass != "", FTPReadOnly: s.FTPReadOnly,
+	return SettingsView{TrashDays: studio.TrashDays(s), DeleteMode: util.OrDefault(s.DeleteMode, "ask"), RetainDays: s.RetainDays, RetainMaxGB: s.RetainMaxGB, MinFreeGB: s.MinFreeGB, MinFreeAction: studio.RulesFrom(s).Action, RetainAuto: s.RetainAuto, ChatAll: s.ChatAll, ChatFormats: cf, ChatEmotes: !s.ChatEmotesOff, FTPOn: s.FTPOn, FTPPort: port, FTPUser: s.FTPUser, HasFTPPass: s.FTPPass != "", FTPReadOnly: s.FTPReadOnly,
 		FTPRequireTLS: s.FTPRequireTLS, FTPPassive: s.FTPPassive, FTPPublicIP: s.FTPPublicIP, TelegramOn: s.TelegramOn, HasTelegramToken: s.TelegramToken != "", TelegramUsers: append([]int64{}, s.TelegramUsers...),
 		TelegramControl: s.TelegramControl, TelegramTypes: tt, TelegramLang: s.TelegramLang, HasTwitchToken: s.TwitchToken != "", HasPatreon: s.PatreonSession != "", HasCookies: s.HasCookies, Proxy: s.Proxy,
 		DefaultQuality: s.DefaultQuality, DefaultInterval: s.DefaultInterval, DefaultTemplate: s.DefaultTemplate,
@@ -142,6 +143,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		DeleteMode      *string   `json:"delete_mode"`
 		ChatAll         *bool     `json:"chat_all"`
 		ChatFormats     *[]string `json:"chat_formats"`
+		ChatEmotes      *bool     `json:"chat_emotes"`
 		FTPOn           *bool     `json:"ftp_on"`
 		FTPPort         *int      `json:"ftp_port"`
 		FTPUser         *string   `json:"ftp_user"`
@@ -190,6 +192,9 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.WatchHistory != nil {
 		s.WatchHistoryOff = !*in.WatchHistory
+	}
+	if in.ChatEmotes != nil {
+		s.ChatEmotesOff = !*in.ChatEmotes
 	}
 	if in.RemuxAfter != nil {
 		s.RemuxAfter = *in.RemuxAfter

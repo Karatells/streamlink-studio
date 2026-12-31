@@ -1,4 +1,4 @@
-/* Foreign text as safe HTML: links in chat messages, Markdown of release notes. */
+/* Foreign text as safe HTML: links and emotes in chat messages, Markdown of release notes. */
 import { esc, ic } from './core.js';
 
 /* Endings that make a word without https:// a link. Other two-letter ones count only with a path (ab.cd/x),
@@ -28,8 +28,20 @@ const findLink = (word) => {
   return ZONES.has(zone) || /^www\./i.test(raw) || (zone.length === 2 && raw.includes('/')) ? { at, raw, url: toUrl('https://' + raw) } : null;
 };
 
+/* Emotes of Twitch in a message, name -> id: "25:0-4,12-16/1902:6-10" are places in the text, in characters. */
+export const twitchEmotes = (text, places) => {
+  const c = Array.from(text), out = new Map();
+  for (const e of places.split('/')) {
+    const m = e.match(/^(\w+):(\d+)-(\d+)/), name = m && c.slice(+m[2], +m[3] + 1).join('');
+    if (name && !/\s/.test(name)) out.set(name, 'twitch/' + m[1]);
+  }
+  return out;
+};
+
 /* A link becomes a small button with its site; the whole address is in the tooltip. */
-export const chatText = (s) => s.split(/(\s+)/).map((word) => {
+export const chatText = (s, emote = () => '') => s.split(/(\s+)/).map((word) => {
+  const pic = word && emote(word);
+  if (pic) return `<img class="em" src="api/emote/${esc(pic)}" alt="${esc(word)}" title="${esc(word)}" decoding="sync">`;
   const l = word.includes('.') && findLink(word);
   if (!l || !l.url) return esc(word);
   return `${esc(word.slice(0, l.at))}<a class="lk" href="${esc(l.url.href)}" title="${esc(l.url.href)}" target="_blank" rel="noopener noreferrer">${ic('link', 14)}<span>${esc(l.url.hostname.replace(/^www\./, ''))}</span></a>${esc(word.slice(l.at + l.raw.length))}`;

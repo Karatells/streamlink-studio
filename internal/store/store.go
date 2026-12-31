@@ -81,6 +81,8 @@ type Settings struct {
 	// Chat capture while recording (Twitch).
 	ChatAll     bool     `json:"chat_all"`     // capture chat of every Twitch channel by default
 	ChatFormats []string `json:"chat_formats"` // txt, jsonl, srt; nil = ["txt"]
+	// ChatEmotesOff: do not download the pictures of emotes, show their names
+	ChatEmotesOff bool `json:"chat_emotes_off"`
 
 	// FTP / FTPS server for the Saved file manager.
 	FTPOn         bool   `json:"ftp_on"`

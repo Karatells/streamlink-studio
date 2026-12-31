@@ -2,6 +2,7 @@ package chat
 
 import (
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -61,5 +62,22 @@ func TestSRT(t *testing.T) {
 		!strings.Contains(out, "2\n00:00:02,500 --> 00:00:08,500\na: hi\nb: yo\n\n") ||
 		!strings.Contains(out, "3\n00:00:30,000 --> 00:00:36,000\nc: later\n\n") {
 		t.Fatalf("%s", out)
+	}
+}
+
+func TestTwitchEmotes(t *testing.T) {
+	for _, c := range []struct {
+		m    Message
+		want map[string]string
+	}{
+		{Message{Text: "Kappa hi Kappa LUL", Emotes: "25:0-4,9-13/emotesv2_ab:15-17"}, map[string]string{"Kappa": "25", "LUL": "emotesv2_ab"}},
+		{Message{Text: "привет 😀 Kappa", Emotes: "25:9-13"}, map[string]string{"Kappa": "25"}},
+		{Message{Kind: "event", Text: "Bob subscribed! — Kappa", Emotes: "25:0-4"}, map[string]string{"Kappa": "25"}},
+		{Message{Text: "short", Emotes: "25:3-9/26:x-1/:0-1/27"}, map[string]string{}},
+		{Message{Text: "Kappa"}, nil},
+	} {
+		if got := c.m.TwitchEmotes(); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%q: %v, want %v", c.m.Text, got, c.want)
+		}
 	}
 }

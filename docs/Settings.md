@@ -12,6 +12,7 @@ The settings are divided into nine sections. If you leave a section with unsaved
 | Convert finished recordings to MP4 | on | without quality loss |
 | Continue a recording after a restart, minutes | 5 | 0 to 60, 0: off |
 | Twitch chat | off | save the chat of all Twitch channels, and in which formats. See [Twitch chat](Twitch-Chat.md) |
+| Emotes as pictures | on | in the chat on the video page, see [Emotes](Twitch-Chat.md#emotes) |
 | Codec, Strength, Frame height | H.264, balanced, no change | what the compression window offers at first |
 | Compress by itself after, days | 0 | 0: off. Only temporary videos |
 

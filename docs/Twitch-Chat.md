@@ -20,6 +20,17 @@ Subscriptions, gifts and raids are saved as events. If the connection breaks, th
 
 Chat files are moved, renamed, copied and deleted together with their video. When videos are joined, their chats are joined too.
 
+## Emotes
+
+The video page shows emotes as pictures. The name appears when you point at one.
+
+- **Twitch**: the common emotes and those that streamers upload to Twitch. A `.jsonl` file has their numbers, so they work in old recordings too. In a `.txt` file the panel knows only the emotes it has met in this channel while recording.
+- **7TV, BetterTTV, FrankerFaceZ**: the panel takes the lists of the channel from these sites and finds the names in the text.
+
+The panel downloads every picture once and keeps it in the folder `emotes` of the data folder; the browser asks only the panel. While a chat is being recorded the pictures are saved at once, so they stay even if the streamer removes an emote later. If there is no picture, the name stays as text.
+
+**Settings → Recording → Emotes as pictures** switches this off. Then the panel does not contact these sites.
+
 ## Fields of a .jsonl line
 
 | Field | Meaning |

@@ -33,6 +33,7 @@ func TestChatCapturedDuringRecording(t *testing.T) {
 	sl := filepath.Join(t.TempDir(), "streamlink")
 	os.WriteFile(sl, []byte(fakeStreamlink), 0o755)
 	now := time.Now().UnixMilli()
+	t.Setenv("STUDIO_EMOTES_API", "http://127.0.0.1:1") // nobody there: no requests to the real services
 	t.Setenv("STUDIO_TWITCH_IRC", testkit.FakeIRC(t, []string{
 		fmt.Sprintf("@display-name=Ann;color=#00FF00;tmi-sent-ts=%d :ann!ann@ann PRIVMSG #bob :hello chat", now+1000),
 		fmt.Sprintf("@display-name=Ben;badges=moderator/1;tmi-sent-ts=%d :ben!ben@ben PRIVMSG #bob :\x01ACTION cheers\x01", now+2000),

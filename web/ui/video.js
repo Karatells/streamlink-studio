@@ -4,7 +4,7 @@ import { $, $$, esc, enc, encPath, t, te, api, toast, guard, ic, duo, solid, emp
 import { titleOf, isKept, rel, pickFolder, moveTo, toggleKeep, askDelete, compressDialog, convert, showJobs, report } from './dialogs.js';
 import { stateOf, fileUrl } from './library.js';
 import { createPlayer } from './player.js';
-import { chatText } from './text.js';
+import { chatText, twitchEmotes } from './text.js';
 
 const BINS = 240;
 const opts = { sens: 'normal', mode: 'fast', dest: null }; // remembered between videos; dest null = not chosen yet
@@ -12,7 +12,7 @@ const opts = { sens: 'normal', mode: 'fast', dest: null }; // remembered between
 export function videoView(_, params) {
   let ref = params.get('ref') || '', tab = params.get('tab');
   let item = null, folders = [], dur = 0, moments = null, gone = false, pl = null;
-  let chatEnd = 0, chatBusy = false, chatFmt = '', held = false, chatTop = 0; // how much of a growing chat file has been read
+  let chatEnd = 0, chatBusy = false, chatFmt = '', held = false, chatTop = 0, shown = null, names = null; // how much of a growing chat file has been read
   let lines = null, chatQ = '', lastChat = '', a = 0, b = 0;
   const off = new Set(); // moments the user switched off
   const root = $('#view');
@@ -56,8 +56,11 @@ export function videoView(_, params) {
     drawTab(); activity();
     if (chatFmt) {
       $('#c-q').oninput = (e) => { chatQ = e.target.value.trim(); followChat(true); };
+      $('#c-list').addEventListener('load', () => { if (!held && !chatQ && shown) toEnd(); }, true); // a picture made a line higher
+      $('#c-list').addEventListener('error', (e) => { if (e.target.alt) e.target.replaceWith(e.target.alt); }, true);
       $('#c-list').addEventListener('scroll', (e) => { const x = e.target; if (Math.abs(x.scrollTop - chatTop) > 2) held = x.scrollHeight - x.scrollTop - x.clientHeight > 60; }); // reading older messages: do not pull them away
       readChat();
+      if (settings.chat_emotes && item.platform === 'twitch') api('GET', `/emotes?ref=${enc(ref)}`).then((r) => { if (gone) return; names = new Map(Object.entries(r.names)); const h = held; shown = null; lastChat = ''; followChat(); held = h; }).catch(() => {});
     }
   };
   const activity = () => { if (has('jsonl')) api('GET', `/activity?ref=${enc(ref)}&bins=${BINS}`).then((r) => { if (gone) return; pl.setLength(r.duration); pl.setBins(r.messages ? r.bins : null); }).catch(() => {}); };
@@ -89,7 +92,7 @@ export function videoView(_, params) {
     for (const l of txt.split('\n')) {
       if (!l) continue;
       if (fmt === 'jsonl') {
-        try { const m = JSON.parse(l); if (m.text !== undefined) out.push({ s: m.offset, n: m.kind === 'event' ? '' : m.name || m.user || '', x: m.text }); } catch { /* cut line */ }
+        try { const m = JSON.parse(l); if (m.text !== undefined) out.push({ s: m.offset, n: m.kind === 'event' ? '' : m.name || m.user || '', x: m.text, e: m.emotes }); } catch { /* cut line */ }
       } else {
         const m = l.match(/^\[(\d+):(\d\d):(\d\d)\] (?:([^:*]{1,60}): )?(.*)$/);
         if (m) out.push({ s: +m[1] * 3600 + +m[2] * 60 + +m[3], n: m[4] || '', x: m[5] });
@@ -98,25 +101,41 @@ export function videoView(_, params) {
     return out;
   };
   const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  const row = (l) => { // an event has the words of the user, with their emotes, after a dash
+    const own = l.e && settings.chat_emotes ? twitchEmotes(l.n ? l.x : l.x.slice(l.x.indexOf(' — ') + 3), l.e) : null;
+    return `<div data-s="${l.s}"><button type="button"><time>${fmtClock(l.s)}</time></button><span>${l.n ? `<b style="--h:${hue(l.n)}">${esc(l.n)}</b> ` : ''}${chatText(l.x, (w) => own?.get(w) || names?.get(w))}</span></div>`;
+  };
+  const toEnd = () => { const box = $('#c-list'); box.scrollTop = box.scrollHeight; chatTop = box.scrollTop; };
   const followChat = (force) => {
     const box = $('#c-list');
     if (!box || !lines || !pl || !box.offsetParent) return;
     const now = pl.time, q = chatQ.toLowerCase();
-    let show;
+    let show, from = 0, to = 0;
     if (q) show = lines.filter((l) => l.x.toLowerCase().includes(q) || l.n.toLowerCase().includes(q));
     else if (now < 1) show = lines.slice(0, 200);
     else {
       let lo = 0, hi = lines.length;
       while (lo < hi) { const m = (lo + hi) >> 1; if (lines[m].s <= now) lo = m + 1; else hi = m; }
-      show = lines.slice(Math.max(0, lo - 120), lo);
+      to = lo; from = Math.max(0, lo - 120);
+      if (!force && shown && to >= shown.to && from < shown.to) { // only add what is new: redrawing would restart moving emotes
+        if (to === shown.to) return;
+        box.insertAdjacentHTML('beforeend', lines.slice(shown.to, to).map(row).join(''));
+        if (held && to - shown.from < 600) from = shown.from; // reading older messages: do not pull them away
+        for (let n = from - shown.from; n > 0; n--) box.firstElementChild.remove();
+        shown = { from, to };
+        if (!held) toEnd();
+        return;
+      }
+      show = lines.slice(from, to);
     }
     const key = q + '|' + show.length + '|' + (show[0]?.s ?? '') + '|' + (show.at(-1)?.s ?? '');
     if (!force && key === lastChat) return;
     lastChat = key;
+    shown = to ? { from, to } : null;
     if (force) held = false;
     const top = box.scrollTop;
     $('#c-n').textContent = q ? t('chat_found', { count: show.length }) : t(now < 1 ? 'chat_start' : 'chat_follow');
-    box.innerHTML = show.slice(0, 500).map((l) => `<div data-s="${l.s}"><button type="button"><time>${fmtClock(l.s)}</time></button><span>${l.n ? `<b style="--h:${hue(l.n)}">${esc(l.n)}</b> ` : ''}${chatText(l.x)}</span></div>`).join('') || `<p class="empty">${te('chat_empty')}</p>`;
+    box.innerHTML = show.slice(0, 500).map(row).join('') || `<p class="empty">${te('chat_empty')}</p>`;
     box.scrollTop = held && !q ? top : !q && now >= 1 ? box.scrollHeight : 0;
     chatTop = box.scrollTop;
   };
@@ -134,6 +153,7 @@ export function videoView(_, params) {
       const upTo = item.recording ? raw.lastIndexOf(10) + 1 : raw.length; // the last line may be half written
       chatEnd = (r.status === 206 ? from : 0) + upTo;
       const more = parse(new window.TextDecoder().decode(raw.subarray(0, upTo)), chatFmt);
+      if (!lines || r.status !== 206) shown = null;
       lines = lines && r.status === 206 ? lines.concat(more) : more;
       followChat();
     } catch (e) { if (!lines && $('#c-list')) $('#c-list').innerHTML = `<p class="empty">${esc(e.message)}</p>`; } finally { chatBusy = false; }

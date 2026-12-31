@@ -32,6 +32,7 @@ For tests and special installations:
 | `STUDIO_UPDATE_REPO`, `STUDIO_UPDATE_API` | another repository or GitHub address for updates |
 | `STUDIO_TELEGRAM_API` | address of your own Telegram Bot API server |
 | `STUDIO_TWITCH_IRC` | `host:port` of another chat server, without encryption |
+| `STUDIO_EMOTES_API` | address that is asked for emotes instead of all their sites |
 
 Folders outside of `/var/lib/streamlink-studio` have to be allowed for the service, see [Installation](Installation.md#videos-on-another-disk).
 
@@ -50,6 +51,7 @@ Folders outside of `/var/lib/streamlink-studio` have to be allowed for the servi
 | `telegram_widgets.json` | dashboards sent by the bot |
 | `ftp-cert.pem` | certificate of the FTP server |
 | `thumbs/` | previews, created again when needed |
+| `emotes/` | pictures of chat emotes, downloaded again when needed |
 | `plugins/` | the Patreon plugin, written at every start |
 | `icons/` | your own platform icons |
 | `tmp/` | temporary files, emptied at every start |

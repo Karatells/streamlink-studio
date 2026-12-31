@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Karatells/streamlink-studio/internal/chat"
+	"github.com/Karatells/streamlink-studio/internal/emotes"
 	"github.com/Karatells/streamlink-studio/internal/eventlog"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
@@ -86,6 +87,7 @@ type Manager struct {
 	Gotify     *notify.Gotify
 	enc        chan struct{} // one compression at a time
 	Log        *eventlog.Log
+	Emotes     *emotes.Store
 	Counters   *metrics.Counters
 	ExtraSink  func(notify.Notification) // Telegram; set once before Run
 	lib        libCache
@@ -121,6 +123,8 @@ func New(cfg Config, st *store.Store) *Manager {
 	m.Notes = notify.Open(filepath.Join(cfg.DataDir, "notifications.json"), func() []string { return st.Settings().NotifyOff })
 	m.enc = make(chan struct{}, 1)
 	m.Log = eventlog.Open(filepath.Join(cfg.DataDir, "events.json"))
+	m.Emotes = emotes.Open(filepath.Join(cfg.DataDir, "emotes"), func() bool { return !st.Settings().ChatEmotesOff })
+	m.Emotes.RoomID = chat.RoomID
 	if err := m.Streamlink.InstallPlugins(); err != nil {
 		log.Printf("cannot install streamlink plugins: %v", err)
 		m.Log.Add(store.Channel{}, "system", "error", "cannot install streamlink plugins (Patreon will not work)", err.Error())
@@ -680,6 +684,7 @@ func (m *Manager) startChat(ch store.Channel, rec *Rec) *chat.Recorder {
 	}
 	return chat.Start(chat.Options{Login: login, Streamer: store.StreamerName(ch), Start: rec.Started, Formats: formats,
 		Dir: m.Config.RecDir, Stem: chat.Stem(rec.Final), Append: rec.resumed,
+		OnChat:    func(room string, msg chat.Message) { m.Emotes.Seen(login, room, msg.Text, msg.TwitchEmotes()) },
 		OnMessage: func() { m.Counters.Inc("streamlink_studio_chat_messages_total") },
 		Log:       func(level, msg, detail string) { m.Log.Add(ch, "chat", level, msg, detail) }})
 }

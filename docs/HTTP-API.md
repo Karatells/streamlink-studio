@@ -77,6 +77,8 @@ Fields: `url`, `name`, `quality`, `auto_record`, `check_interval`, `filename_tem
 | `GET /api/activity?ref=&bins=96` | chat messages per part of the video |
 | `GET /api/play/info?ref=` | length of a `.ts` file, its codecs and whether it is still being recorded |
 | `GET /api/play?ref=&from=` | a `.ts` file as fragmented MP4 from that second |
+| `GET /api/emotes?ref=` | emotes that may be in the chat of a video: name → `source/id` |
+| `GET /api/emote/{source}/{id}` | picture of an emote. `source`: `twitch`, `7tv`, `bttv`, `ffz` |
 | `PUT /api/watched` | `ref`, `pos`, `dur` in seconds: where watching stopped |
 | `DELETE /api/watched?ref=` | forget it. Without `ref`: for all videos |
 | `GET /api/moments?ref=&sens=&n=8` | moments. `sens`: `low`, `normal`, `high` |

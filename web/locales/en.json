@@ -656,6 +656,8 @@
   "r_chat": "Twitch chat",
   "r_chat_all": "Save the chat together with the video",
   "r_chat_hint": "Needed to find moments",
+  "r_emotes": "Emotes as pictures",
+  "r_emotes_h": "Twitch, 7TV, BetterTTV and FrankerFaceZ. The panel downloads the pictures from these sites and keeps them",
   "fmt_txt": "Text, .txt",
   "fmt_txt_h": "Easy to read",
   "fmt_jsonl": "All data, .jsonl",

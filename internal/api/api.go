@@ -134,6 +134,8 @@ func (a *API) Routes(static http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/activity", a.activity)
 	mux.HandleFunc("GET /api/play", a.play)
 	mux.HandleFunc("GET /api/play/info", a.playInfo)
+	mux.HandleFunc("GET /api/emotes", a.emoteNames)
+	mux.HandleFunc("GET /api/emote/{source}/{id}", a.emote)
 	mux.HandleFunc("PUT /api/watched", a.putWatched)
 	mux.HandleFunc("DELETE /api/watched", a.deleteWatched)
 	mux.HandleFunc("GET /api/trash", a.trashList)

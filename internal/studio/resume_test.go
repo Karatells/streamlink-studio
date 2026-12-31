@@ -168,6 +168,7 @@ func TestRecordingContinuesAfterRestart(t *testing.T) {
 	testkit.WriteFile(t, s.path(chat.Stem(name)+".chat.txt"), "# head\n\n[00:00:02] Ann: before\n[00:0")
 	testkit.WriteFile(t, s.path(chat.Stem(name)+".chat.jsonl"), `{"offset":2,"kind":"msg","name":"Ann","text":"before"}`+"\n"+`{"offs`)
 	testkit.WriteFile(t, s.path(chat.Stem(name)+".chat.srt"), "1\n00:00:02,000 --> 00:00:08,000\nAnn: before\n\n2\n00:")
+	t.Setenv("STUDIO_EMOTES_API", "http://127.0.0.1:1") // nobody there: no requests to the real services
 	t.Setenv("STUDIO_TWITCH_IRC", testkit.FakeIRC(t, say("Ben", time.Now().Add(2*time.Second))))
 	s.clip(162, 4) // 58 seconds are missing
 	s.start()

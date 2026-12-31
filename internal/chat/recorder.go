@@ -31,6 +31,7 @@ type Options struct {
 	Dir, Stem string // the files are <dir>/<stem>.chat.<format>
 	Append    bool   // go on in the files of an interrupted recording
 	OnMessage func()
+	OnChat    func(room string, m Message) // may be nil. An empty message: only the number of the channel is known
 	Log       func(level, msg, detail string)
 }
 
@@ -195,17 +196,18 @@ func (cr *Recorder) run(ctx context.Context) {
 	}
 }
 
-// session holds one IRC connection until it breaks.
-func (cr *Recorder) session(ctx context.Context) error {
+func dialIRC(ctx context.Context) (net.Conn, error) {
 	addr, useTLS := ircAddr()
 	d := net.Dialer{Timeout: 15 * time.Second}
-	var conn net.Conn
-	var err error
 	if useTLS {
-		conn, err = tls.DialWithDialer(&d, "tcp", addr, &tls.Config{MinVersion: tls.VersionTLS12})
-	} else {
-		conn, err = d.DialContext(ctx, "tcp", addr)
+		return (&tls.Dialer{NetDialer: &d, Config: &tls.Config{MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", addr)
 	}
+	return d.DialContext(ctx, "tcp", addr)
+}
+
+// session holds one IRC connection until it breaks.
+func (cr *Recorder) session(ctx context.Context) error {
+	conn, err := dialIRC(ctx)
 	if err != nil {
 		return err
 	}
@@ -238,6 +240,13 @@ func (cr *Recorder) session(ctx context.Context) error {
 		case "PRIVMSG", "USERNOTICE":
 			if msg, ok := toMsg(tags, prefix, cmd, params, cr.o.Start); ok {
 				cr.add(msg)
+				if cr.o.OnChat != nil {
+					cr.o.OnChat(tags["room-id"], msg)
+				}
+			}
+		case "ROOMSTATE":
+			if cr.o.OnChat != nil {
+				cr.o.OnChat(tags["room-id"], Message{})
 			}
 		}
 	}
