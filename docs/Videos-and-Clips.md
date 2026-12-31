@@ -28,7 +28,7 @@ The panel remembers where you stopped and goes on from there, on any device. A v
 
 The chat is beside the video or over its darkened right part, also in full screen. The buttons in the chat and in the player switch between the two or hide it.
 
-The chat follows the video. Press a line to jump to its moment, or search for a word or a nickname. The links under the title download the chat files. How to save the chat is described in [Twitch chat](Twitch-Chat.md).
+The chat follows the video. Press a line to jump to its moment, or search for a word or a nickname. A link in a message is a small button with the name of the site; it opens in a new tab. The links under the title download the chat files. How to save the chat is described in [Twitch chat](Twitch-Chat.md).
 
 ## Moments
 

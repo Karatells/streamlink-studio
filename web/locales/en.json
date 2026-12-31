@@ -101,6 +101,8 @@
   "login_network": "Cannot reach the server. Check your connection.",
   "login_empty": "Enter the name and the password.",
   "logout": "Sign out",
+  "logout_q": "Sign out?",
+  "logout_text": "To open the panel again you will need the password.",
   "sort_date_desc": "Newest first",
   "sort_date_asc": "Oldest first",
   "sort_name": "File name",

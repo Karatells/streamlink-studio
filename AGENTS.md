@@ -116,7 +116,9 @@ as `Page.md`, and `docs/publish-wiki.sh` turns these links into wiki links. A ne
 - `stable` always equals the latest release. Do not commit to it.
 - Tags publish releases: `v1.2.0-beta.1` a beta, `v1.2.0` a stable one. **Ask the owner before creating a tag or moving
   `stable`.**
-- Release notes are taken from `CHANGELOG.md`. The heading must begin with `## v1.2.0`, separated by spaces.
+- Every build has a description, and the panel shows it before an update. `.github/release-notes.sh` takes it from
+  `CHANGELOG.md`: a nightly shows the lines that the push added to `## Unreleased`, then the older ones. **Every push that
+  users can notice adds its lines there**, one line per change. A release renames the heading to its version. The heading must begin with `## v1.2.0`, separated by spaces.
 - One person works on the project: no pull requests, push to `main`.
 - The only author of commits is the owner, `Karatells <48911981+Karatells@users.noreply.github.com>`. Check `git config
   user.name` and `user.email` before the first commit, and set them for this repository only if they differ.

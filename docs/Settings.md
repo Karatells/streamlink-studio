@@ -60,4 +60,4 @@ What happened during work: checks, recordings, errors with the output of streaml
 
 ## Updates
 
-The current version, the update channel and the update button. New versions are looked for every 6 hours; this can be switched off. See [Updates and backup](Updates-and-Backup.md).
+The current version, the update channel, what is new in the build and the update button. New versions are looked for every 6 hours; this can be switched off. See [Updates and backup](Updates-and-Backup.md).

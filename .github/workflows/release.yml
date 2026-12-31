@@ -29,16 +29,16 @@ jobs:
         if: github.ref_type == 'branch'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
+          .github/release-notes.sh nightly "${{ github.event.before }}" "$GITHUB_SHA" > notes.md
           gh release delete nightly --yes --cleanup-tag || true
           gh release create nightly dist/* --prerelease --target "$GITHUB_SHA" \
-            --title "Nightly ($(date -u +%F))" --notes "Automatic build of main @ ${GITHUB_SHA::7}"
+            --title "Nightly ($(date -u +%F))" --notes-file notes.md
 
       - name: Publish release
         if: github.ref_type == 'tag'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           flag=""; case "$GITHUB_REF_NAME" in *-*) flag="--prerelease" ;; esac
-          # notes come from the matching CHANGELOG.md section, if there is one (a beta uses the section of its version)
-          awk -v v="${GITHUB_REF_NAME%%-*}" '$1 == "##" && $2 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          .github/release-notes.sh tag "$GITHUB_REF_NAME" > notes.md
           if grep -q '[^[:space:]]' notes.md; then set -- --notes-file notes.md; else set -- --generate-notes; fi
           gh release create "$GITHUB_REF_NAME" dist/* $flag "$@"

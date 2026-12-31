@@ -3,6 +3,7 @@
 import { languages } from '../languages.config.js';
 import { installState, promptInstall, onInstallChange, clearAppCache } from '../pwa.js';
 import { $, $$, esc, t, te, api, toast, guard, ic, duo, emptyBox, btn, field, select, toggle, pair, heading, card, bar, secret, saveBar, mayLeave, clearDirty, ask, lang, setLang, fmtSize, fmtSpan, fmtWhen, platformName, state, settings, setSettings, saveSettings, refresh } from './core.js';
+import { markdown } from './text.js';
 import { qualityField, wireQuality } from './channels.js';
 import { codecs, levels, heights, deleteForever } from './dialogs.js';
 import { EVENTS } from './activity.js';
@@ -24,7 +25,7 @@ export function settingsView(tab, params, opt) {
   root.innerHTML = `<div class="set${tab ? '' : ' root'}"><nav class="rail" aria-label="${te('set_title')}"><h1 class="ph-only">${te('nav_settings')}</h1>${SECTIONS.map((k) => `<a class="navi" href="#/settings/${k}" ${k === cur ? 'aria-current="page"' : ''}>${duo(ICONS[k])}<span>${te('s_' + k)}<small>${te(`s_${k}_h`)}</small></span>${k === 'updates' && state.update?.available ? '<i class="dot"></i>' : ''}</a>`).join('')}
       ${opt.auth ? `<button type="button" class="navi act" id="logout">${ic('out')}<span>${te('logout')}</span></button>` : ''}</nav>
     <div class="set-body"><a class="backlink ph-only" href="#/settings">${ic('back')}${te('s_all')}</a><h1>${te('s_' + cur)}</h1><div id="sec"><p class="empty">${te('loading')}</p></div></div></div>`;
-  if (opt.auth) $('#logout').onclick = async () => { if (!mayLeave()) return; clearDirty(); try { await fetch('api/logout', { method: 'POST' }); await clearAppCache(); } finally { location.href = 'login.html'; } };
+  if (opt.auth) $('#logout').onclick = async () => { if (!mayLeave() || !await ask(t('logout_q'), t('logout_text'), t('logout'))) return; clearDirty(); try { await fetch('api/logout', { method: 'POST' }); await clearAppCache(); } finally { location.href = 'login.html'; } };
   const draw = async () => {
     const st = await api('GET', '/settings');
     if (alive.stop) return;
@@ -257,6 +258,7 @@ async function updatesPage(el, alive) {
   const draw = () => {
     if (alive.stop) return;
     const { current: cur, check: chk, apply: ap = {} } = st, last = chk?.latest;
+    const notes = (open) => (last.notes ? `<details ${open ? 'open' : ''}><summary>${te('upd_notes')}</summary><div class="notes">${markdown(last.notes)}</div></details>` : '');
     let top;
     if (applying()) top = card(t(down ? 'upd_state_restarting' : 'upd_state_' + ap.state, { percent: ap.percent || 0 }), ap.state === 'downloading' ? bar(ap.percent || 0) : bar(null, 'run'));
     else if (ap.state === 'restart_manual') top = card(t('upd_manual_restart'));
@@ -264,10 +266,10 @@ async function updatesPage(el, alive) {
     else if (chk?.available) {
       const pub = last.published && !String(last.published).startsWith('0001');
       top = card(['upd', t('upd_available', { version: last.tag })], pub ? `<p class="muted">${te('upd_published')}: ${esc(fmtWhen(last.published))}</p>` : '', ap.state === 'error' ? `<p class="note bad">${te('upd_error')}: ${esc(ap.error)}</p>` : '',
-        last.notes ? `<details><summary>${te('upd_notes')}</summary><pre class="notes">${esc(last.notes)}</pre></details>` : '',
+        notes(true),
         st.can_update ? `<div class="row">${btn(t('upd_apply'), 'up', 'id="u-go"', 'primary')}<a href="${esc(last.url)}" target="_blank" rel="noopener noreferrer">${te('upd_release_page')}</a></div>`
           : `<div class="note"><p>${te('upd_cannot_title')} ${te('upd_reason_' + st.reason)} ${te('upd_run_command')}</p></div>${copyable(st.command)}<a href="${esc(last.url)}" target="_blank" rel="noopener noreferrer">${te('upd_release_page')}</a>`);
-    } else top = card(['done', t(chk ? 'upd_up_to_date' : 'upd_not_checked')]);
+    } else top = card(['done', t(chk ? 'upd_up_to_date' : 'upd_not_checked')], last && (last.tag === cur.version || (cur.commit && last.commit?.startsWith(cur.commit.slice(0, 7)))) ? notes(false) : '');
     el.innerHTML = top + card('', kv([[t('upd_current'), esc(cur.version) + (cur.commit ? ` <code>${esc(cur.commit.slice(0, 7))}</code>` : '')], [t('upd_installed_channel'), esc(ch(cur.installed_channel))]]),
       select(t('upd_channel'), 'u-ch', ['stable', 'beta', 'nightly'].map((c) => [c, ch(c)]), st.channel, st.channel !== cur.installed_channel ? t('upd_channel_differs', { channel: ch(cur.installed_channel) }) : ''), toggle(t('upd_auto'), 'id="u-auto"', settings.update_auto),
       `<div class="row">${btn(t('upd_check'), 'upd', `id="u-chk" ${applying() ? 'disabled' : ''}`)}<span class="muted">${chk ? te('upd_checked', { when: fmtWhen(chk.checked_at) }) : ''}</span></div>`);

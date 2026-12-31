@@ -4,6 +4,7 @@ import { $, $$, esc, enc, encPath, t, te, api, toast, guard, ic, duo, solid, emp
 import { titleOf, isKept, rel, pickFolder, moveTo, toggleKeep, askDelete, compressDialog, convert, showJobs, report } from './dialogs.js';
 import { stateOf, fileUrl } from './library.js';
 import { createPlayer } from './player.js';
+import { chatText } from './text.js';
 
 const BINS = 240;
 const opts = { sens: 'normal', mode: 'fast', dest: null }; // remembered between videos; dest null = not chosen yet
@@ -115,7 +116,7 @@ export function videoView(_, params) {
     if (force) held = false;
     const top = box.scrollTop;
     $('#c-n').textContent = q ? t('chat_found', { count: show.length }) : t(now < 1 ? 'chat_start' : 'chat_follow');
-    box.innerHTML = show.slice(0, 500).map((l) => `<button type="button" data-s="${l.s}"><time>${fmtClock(l.s)}</time><span>${l.n ? `<b style="--h:${hue(l.n)}">${esc(l.n)}</b> ` : ''}${esc(l.x)}</span></button>`).join('') || `<p class="empty">${te('chat_empty')}</p>`;
+    box.innerHTML = show.slice(0, 500).map((l) => `<div data-s="${l.s}"><button type="button"><time>${fmtClock(l.s)}</time></button><span>${l.n ? `<b style="--h:${hue(l.n)}">${esc(l.n)}</b> ` : ''}${chatText(l.x)}</span></div>`).join('') || `<p class="empty">${te('chat_empty')}</p>`;
     box.scrollTop = held && !q ? top : !q && now >= 1 ? box.scrollHeight : 0;
     chatTop = box.scrollTop;
   };
@@ -137,7 +138,7 @@ export function videoView(_, params) {
       followChat();
     } catch (e) { if (!lines && $('#c-list')) $('#c-list').innerHTML = `<p class="empty">${esc(e.message)}</p>`; } finally { chatBusy = false; }
   };
-  $('#v-body').addEventListener('click', (e) => { const l = e.target.closest('#c-list [data-s]'); if (l) { held = false; seek(+l.dataset.s, true); } });
+  $('#v-body').addEventListener('click', (e) => { const l = !e.target.closest('a') && !String(window.getSelection()) && e.target.closest('#c-list [data-s]'); if (l) { held = false; seek(+l.dataset.s, true); } });
 
   /* ---- where clips go: folders, next to the original, or a new folder */
   const clips = () => folders.find((x) => x.path === 'clips' || x.path === t('v_clips'))?.path || t('v_clips');
