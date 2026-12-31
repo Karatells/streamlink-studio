@@ -1,87 +1,86 @@
-/* One page for watching: player, chat activity, chat, moments and cutting.
+/* One page for watching: the player with the chat, moments and cutting below it.
    #/video?ref=<name | saved/path>&tab=chat|mom|cut */
-import { $, $$, esc, enc, encPath, t, te, api, toast, guard, ic, duo, solid, emptyBox, btn, link, select, field, pair, fmtSize, fmtWhen, fmtClock, fmtTime, parseTime, platformName, refresh } from './core.js';
+import { $, $$, esc, enc, encPath, t, te, api, toast, guard, ic, duo, solid, emptyBox, btn, link, select, field, pair, fmtSize, fmtWhen, fmtClock, fmtTime, parseTime, platformName, settings, refresh } from './core.js';
 import { titleOf, isKept, rel, pickFolder, moveTo, toggleKeep, askDelete, compressDialog, convert, showJobs, report } from './dialogs.js';
 import { stateOf, fileUrl } from './library.js';
+import { createPlayer } from './player.js';
 
-const NATIVE = ['mp4', 'm4v', 'webm', 'mov']; // containers browsers can play
-const BINS = 96;
+const BINS = 240;
 const opts = { sens: 'normal', mode: 'fast', dest: null }; // remembered between videos; dest null = not chosen yet
 
 export function videoView(_, params) {
   let ref = params.get('ref') || '', tab = params.get('tab');
-  let item = null, folders = [], dur = 0, act = null, moments = null, gone = false;
+  let item = null, folders = [], dur = 0, moments = null, gone = false, pl = null;
+  let chatEnd = 0, chatBusy = false, chatFmt = '', held = false, chatTop = 0; // how much of a growing chat file has been read
   let lines = null, chatQ = '', lastChat = '', a = 0, b = 0;
   const off = new Set(); // moments the user switched off
   const root = $('#view');
   root.innerHTML = `<div class="vpage"><button type="button" class="backlink" id="v-back">${ic('back')}${te('nav_library')}</button><div id="v-body"><p class="empty">${te('loading')}</p></div></div>`;
   $('#v-back').onclick = () => { if (history.state?.lib) history.back(); else location.hash = '#/library'; };
   const chatUrl = (fmt, dl) => (isKept(ref) ? `api/files/chat/${fmt}/${encPath(rel(ref))}` : `api/recordings/${enc(ref)}/chat/${fmt}`) + (dl ? '?dl=1' : '');
-  const video = () => $('#v-player');
   const has = (f) => (item.chat || []).includes(f);
 
   const load = async () => {
     const l = await api('GET', '/library');
     if (gone) return false;
     folders = l.folders;
-    const next = l.items.find((i) => i.ref === ref);
+    let next = l.items.find((i) => i.ref === ref);
+    if (!next && item && item.ext === 'ts') { // the recording is over and has become an .mp4
+      const stem = (n) => n.replace(/\.[^.]+$/, '');
+      next = l.items.find((i) => i.ext === 'mp4' && !i.busy && i.kept === item.kept && i.folder === item.folder && stem(i.name) === stem(item.name));
+    }
     if (!next && item) return false; // deleted elsewhere: keep what is on screen
     item = next;
+    if (item && item.ref !== ref) { ref = item.ref; address(); pl?.move(item, fileUrl(ref, 'stream')); }
     return true;
   };
 
   const draw = () => {
-    if (!item || !item.media) { $('#v-body').innerHTML = `<p class="empty">${te('v_missing')}</p>`; return; }
-    if (!tab) tab = (item.chat || []).length ? 'chat' : 'cut';
-    const native = NATIVE.includes(item.ext) && !item.recording;
-    $('#v-body').innerHTML = `<div class="vcols"><div class="vmain">
-        ${item.recording ? `<div class="noplay">${duo('rec', 52)}<p>${te('v_recording')}</p></div>` : `<video id="v-player" controls playsinline preload="metadata" src="${esc(fileUrl(ref, 'stream'))}"></video>`}
-        <div class="note" id="v-note" ${native || item.recording ? 'hidden' : ''}><p>${te('rec_not_native')}</p>${item.ext === 'mp4' ? '' : btn(t('to_mp4'), 'mp4', 'data-v="mp4"')}</div>
-        <div id="v-line" hidden><div class="tl"><div class="tl-bars"></div><div class="tl-sel" hidden></div><div class="tl-head"></div>
-          <input type="range" id="t-in" min="0" max="1" step="0.1" aria-label="${te('trim_in')}" hidden><input type="range" id="t-out" min="0" max="1" step="0.1" aria-label="${te('trim_out')}" hidden></div>
-          <div class="tl-cap"><span id="t-now">0:00:00</span><span id="t-cap"></span><span id="t-dur"></span></div></div>
-        <div class="vinfo" id="v-info"></div></div>
-      <section class="card vside" aria-label="${te('v_tools')}"><div class="seg" role="tablist">${[['chat', 'v_chat', 'chat'], ['mom', 'v_moments', 'star'], ['cut', 'rec_trim', 'cut']].map(([k, l, i]) => `<button type="button" role="tab" id="tab-${k}" aria-controls="v-tab" data-tab="${k}">${duo(i, 20)}<span>${te(l)}</span></button>`).join('')}</div><div id="v-tab" role="tabpanel"></div></section></div>`;
-    info(); wirePlayer(); drawTab();
-    if (has('jsonl')) api('GET', `/activity?ref=${enc(ref)}&bins=${BINS}`).then((r) => { if (gone) return; act = r; if (!dur) setDur(r.duration); drawLine(); }).catch(() => {});
+    if (!item || !item.media) { $('#v-body').innerHTML = `<div class="card">${emptyBox('film', t('v_missing'), link(t('nav_library'), 'back', '#/library'))}</div>`; return; }
+    chatFmt = has('jsonl') ? 'jsonl' : has('txt') ? 'txt' : '';
+    const wantChat = tab === 'chat';
+    if (!['mom', 'cut'].includes(tab)) tab = has('jsonl') ? 'mom' : 'cut';
+    $('#v-body').innerHTML = `<div class="vmain"><div id="v-pl"></div>
+        <div class="note" id="v-note" hidden><p>${te('rec_not_native')}</p><div class="row">${item.ext === 'mp4' || item.recording ? '' : btn(t('to_mp4'), 'mp4', 'data-v="mp4"', 'primary')}${link(t('download'), 'down', fileUrl(ref, 'download'), 'download')}</div></div>
+        <div class="vinfo" id="v-info"></div>
+        <section class="card vtools" aria-label="${te('v_tools')}"><div class="seg" role="tablist">${[['mom', 'v_moments', 'star'], ['cut', 'rec_trim', 'cut']].map(([k, l, i]) => `<button type="button" role="tab" id="tab-${k}" aria-controls="v-tab" data-tab="${k}">${duo(i, 20)}<span>${te(l)}</span></button>`).join('')}</div><div id="v-tab" role="tabpanel"></div></section></div>`;
+    info();
+    const seen = settings.watch_history ? item.watched : null;
+    pl = createPlayer($('#v-pl'), { item, src: fileUrl(ref, 'stream'), start: seen && !seen.done ? seen.pos : 0,
+      chat: chatFmt ? `<label class="search">${ic('search')}<input type="search" id="c-q" placeholder="${te('chat_search')}" aria-label="${te('chat_search')}"></label><p class="muted" id="c-n"></p><div class="chat" id="c-list"><p class="empty">${te('loading')}</p></div>` : '',
+      onTime: (force) => { if (!gone && pl) { followChat(force); saveSoon(); } },
+      onLength: () => { if (!pl) return; dur = pl.length; if (!b || b > dur) b = dur; paintCut(); },
+      onPause: () => save(), onCut: () => { tab = 'cut'; address(); drawTab(); $('.vtools').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } });
+    if (wantChat) pl.showChat();
+    drawTab(); activity();
+    if (chatFmt) {
+      $('#c-q').oninput = (e) => { chatQ = e.target.value.trim(); followChat(true); };
+      $('#c-list').addEventListener('scroll', (e) => { const x = e.target; if (Math.abs(x.scrollTop - chatTop) > 2) held = x.scrollHeight - x.scrollTop - x.clientHeight > 60; }); // reading older messages: do not pull them away
+      readChat();
+    }
   };
+  const activity = () => { if (has('jsonl')) api('GET', `/activity?ref=${enc(ref)}&bins=${BINS}`).then((r) => { if (gone) return; pl.setLength(r.duration); pl.setBins(r.messages ? r.bins : null); }).catch(() => {}); };
+
+  /* ---- where watching stopped, unless that is switched off */
+  let savedAt = Date.now(), savedPos = -1;
+  const save = () => {
+    if (!settings.watch_history || !pl?.watched() || !pl.length || Math.abs(pl.time - savedPos) < 1) return;
+    savedAt = Date.now(); savedPos = pl.time;
+    fetch('api/watched', { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref, pos: pl.time, dur: pl.length }) }).catch(() => {});
+  };
+  const saveSoon = () => { if (Date.now() - savedAt > 10000 && !pl.paused) save(); };
+  const onHide = () => { if (document.hidden) save(); };
+  document.addEventListener('visibilitychange', onHide);
+  window.addEventListener('pagehide', save);
 
   const info = () => {
     const [st, cls] = stateOf(item);
     $('#v-info').innerHTML = `<div><h1>${esc(titleOf(item))}</h1><p class="muted">${esc([item.streamer, platformName(item.platform), fmtWhen(item.started), fmtSize(item.size)].filter(Boolean).join(' · '))}</p><p class="vx ${cls}">${esc(st)}</p></div>
+      ${(item.chat || []).length ? `<p class="row muted">${te('v_chat_files')} ${item.chat.map((x) => `<a href="${esc(chatUrl(x, true))}" download aria-label="${te('v_dl_chat', { fmt: x })}">.${x}</a>`).join(' ')}</p>` : `<p class="muted">${te(item.platform === 'twitch' ? 'v_no_chat' : 'v_no_chat_platform')}</p>`}
       ${item.recording ? '' : `<div class="row">${btn(t(item.kept ? 'unkeep' : 'keep'), 'pin', 'data-v="keep"', item.kept ? 'kept' : '')}${btn(t('to_folder'), 'folder', 'data-v="mv"')}${link(t('download'), 'down', fileUrl(ref, 'download'), 'download')}${btn(t('rec_compress'), 'zip', 'data-v="zip"')}${btn(t('delete'), 'bin', 'data-v="del"', 'danger')}</div>`}`;
   };
 
-  /* ---- player and the timeline below it */
-  const setDur = (d) => {
-    if (!isFinite(d) || d <= 0) return;
-    dur = d;
-    if (!b || b > d) b = d;
-    $('#t-dur').textContent = fmtClock(d);
-    for (const id of ['#t-in', '#t-out']) $(id).max = d;
-    $('#v-line').hidden = false;
-    drawLine(); paintCut();
-  };
-  const seek = (s, playIt) => { const v = video(); if (!v) return; v.currentTime = Math.max(0, Math.min(dur || s, s)); if (playIt) v.play().catch(() => {}); };
-  const wirePlayer = () => {
-    const v = video();
-    if (!v) return;
-    v.onloadedmetadata = () => { if (!gone) setDur(v.duration); };
-    v.onerror = () => { if (v.getAttribute('src')) $('#v-note').hidden = false; };
-    v.ontimeupdate = v.onseeked = () => {
-      if (gone) return;
-      if (dur) $('.tl-head').style.left = (v.currentTime / dur) * 100 + '%';
-      $('#t-now').textContent = fmtClock(v.currentTime);
-      followChat();
-    };
-  };
-  const drawLine = () => {
-    const bins = act?.messages ? act.bins : null, max = bins && Math.max(...bins, 1);
-    const hot = bins && [...bins].sort((x, y) => y - x)[Math.floor(BINS / 12)];
-    $('.tl').classList.toggle('flat', !bins);
-    $('.tl-bars').innerHTML = bins ? bins.map((n) => `<i class="${n >= hot && n > 1 ? 'hot' : ''}" style="height:${Math.max(6, (n / max) * 100)}%"></i>`).join('') : '';
-    $('#t-cap').textContent = bins ? t('v_activity') : '';
-  };
+  const seek = (s, play) => pl?.seek(s, play);
 
   /* ---- chat: replayed along with the video, or searched */
   const parse = (txt, fmt) => {
@@ -100,8 +99,8 @@ export function videoView(_, params) {
   const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
   const followChat = (force) => {
     const box = $('#c-list');
-    if (tab !== 'chat' || !box || !lines) return;
-    const v = video(), now = v?.currentTime || 0, q = chatQ.toLowerCase();
+    if (!box || !lines || !pl || !box.offsetParent) return;
+    const now = pl.time, q = chatQ.toLowerCase();
     let show;
     if (q) show = lines.filter((l) => l.x.toLowerCase().includes(q) || l.n.toLowerCase().includes(q));
     else if (now < 1) show = lines.slice(0, 200);
@@ -113,23 +112,32 @@ export function videoView(_, params) {
     const key = q + '|' + show.length + '|' + (show[0]?.s ?? '') + '|' + (show.at(-1)?.s ?? '');
     if (!force && key === lastChat) return;
     lastChat = key;
+    if (force) held = false;
+    const top = box.scrollTop;
     $('#c-n').textContent = q ? t('chat_found', { count: show.length }) : t(now < 1 ? 'chat_start' : 'chat_follow');
     box.innerHTML = show.slice(0, 500).map((l) => `<button type="button" data-s="${l.s}"><time>${fmtClock(l.s)}</time><span>${l.n ? `<b style="--h:${hue(l.n)}">${esc(l.n)}</b> ` : ''}${esc(l.x)}</span></button>`).join('') || `<p class="empty">${te('chat_empty')}</p>`;
-    box.scrollTop = !q && now >= 1 ? box.scrollHeight : 0;
+    box.scrollTop = held && !q ? top : !q && now >= 1 ? box.scrollHeight : 0;
+    chatTop = box.scrollTop;
   };
-  const tabChat = (el) => {
-    const fmts = item.chat || [];
-    if (!fmts.length) { el.innerHTML = emptyBox('chat', t(item.platform === 'twitch' ? 'v_no_chat' : 'v_no_chat_platform')); return; }
-    const fmt = ['txt', 'jsonl'].find((x) => fmts.includes(x));
-    el.innerHTML = `${fmt ? `<label class="search">${ic('search')}<input type="search" id="c-q" value="${esc(chatQ)}" placeholder="${te('chat_search')}" aria-label="${te('chat_search')}"></label><p class="muted" id="c-n"></p><div class="chat" id="c-list"><p class="empty">${te('loading')}</p></div>` : `<p class="muted">${te('v_srt_only')}</p>`}
-      <div class="row">${fmts.map((x) => link('.' + x, 'down', chatUrl(x, true), `download aria-label="${te('v_dl_chat', { fmt: x })}"`)).join('')}</div>`;
-    if (!fmt) return;
-    $('#c-q').oninput = (e) => { chatQ = e.target.value.trim(); followChat(); };
-    $('#c-list').onclick = (e) => { const x = e.target.closest('[data-s]'); if (x) seek(+x.dataset.s, true); };
-    if (lines) { followChat(true); return; }
-    fetch(chatUrl(fmt), { headers: { Range: 'bytes=0-16777215' } }).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.statusText))))
-      .then((x) => { lines = parse(x, fmt); followChat(true); }).catch((e) => { if ($('#c-list')) $('#c-list').innerHTML = `<p class="empty">${esc(e.message)}</p>`; });
+  /* The file is read once; while the recording runs, only its new end is. */
+  const readChat = async () => {
+    if (chatBusy || !chatFmt) return;
+    chatBusy = true;
+    const from = Math.max(0, chatEnd - 1); // one known byte: asking for nothing new would be an error
+    try {
+      const r = await fetch(chatUrl(chatFmt), { headers: { Range: `bytes=${from}-${from + 16777215}` } });
+      if (r.status === 416) { lines ||= []; followChat(); return; }
+      if (!r.ok) throw new Error(r.statusText);
+      const raw = new Uint8Array(await r.arrayBuffer());
+      if (gone) return;
+      const upTo = item.recording ? raw.lastIndexOf(10) + 1 : raw.length; // the last line may be half written
+      chatEnd = (r.status === 206 ? from : 0) + upTo;
+      const more = parse(new window.TextDecoder().decode(raw.subarray(0, upTo)), chatFmt);
+      lines = lines && r.status === 206 ? lines.concat(more) : more;
+      followChat();
+    } catch (e) { if (!lines && $('#c-list')) $('#c-list').innerHTML = `<p class="empty">${esc(e.message)}</p>`; } finally { chatBusy = false; }
   };
+  $('#v-body').addEventListener('click', (e) => { const l = e.target.closest('#c-list [data-s]'); if (l) { held = false; seek(+l.dataset.s, true); } });
 
   /* ---- where clips go: folders, next to the original, or a new folder */
   const clips = () => folders.find((x) => x.path === 'clips' || x.path === t('v_clips'))?.path || t('v_clips');
@@ -191,7 +199,8 @@ export function videoView(_, params) {
 
   /* ---- cutting */
   const paintCut = () => {
-    const on = tab === 'cut' && dur > 0;
+    const on = tab === 'cut' && dur > 0 && !item.recording;
+    $('.pl').classList.toggle('cutting', on);
     for (const id of ['#t-in', '#t-out']) $(id).hidden = !on;
     $('.tl-sel').hidden = !on;
     if (!on) return;
@@ -211,8 +220,8 @@ export function videoView(_, params) {
     const typed = (e, set) => { const s = parseTime(e.target.value); if (Number.isNaN(s) || !dur) paintCut(); else set(s); };
     $('#x-in').onchange = (e) => typed(e, setIn);
     $('#x-out').onchange = (e) => typed(e, setOut);
-    $('#x-si').onclick = () => { if (dur) setIn(video().currentTime); };
-    $('#x-so').onclick = () => { if (dur) setOut(video().currentTime); };
+    $('#x-si').onclick = () => { if (dur) setIn(pl.time); };
+    $('#x-so').onclick = () => { if (dur) setOut(pl.time); };
     $('#x-go').onclick = guard(async () => {
       const body = withDest({ start: a, end: b, mode: opts.mode });
       if (isKept(ref)) await api('POST', '/files/trim', { ...body, path: rel(ref) });
@@ -226,17 +235,15 @@ export function videoView(_, params) {
     $$('[data-tab]').forEach((x) => { x.setAttribute('aria-selected', String(x.dataset.tab === tab)); x.tabIndex = x.dataset.tab === tab ? 0 : -1; });
     const el = $('#v-tab');
     el.setAttribute('aria-labelledby', 'tab-' + tab);
-    if (item.recording && tab !== 'chat') el.innerHTML = `<p class="empty">${te('v_after')}</p>`;
-    else ({ chat: tabChat, mom: tabMom, cut: tabCut })[tab](el);
+    if (item.recording) el.innerHTML = `<p class="empty">${te('v_after')}</p>`;
+    else ({ mom: tabMom, cut: tabCut })[tab](el);
     paintCut();
   };
   const address = () => history.replaceState(history.state, '', `#/video?ref=${enc(ref)}&tab=${tab}`);
   const moved = (r) => { // the file has a new address: go on from the same second
     if (!r || r === ref) return;
-    ref = r; address();
-    const v = video(), at = v.currentTime, playing = !v.paused;
-    v.src = fileUrl(ref, 'stream');
-    v.addEventListener('loadedmetadata', () => { v.currentTime = at; if (playing) v.play().catch(() => {}); }, { once: true });
+    save(); ref = r; address();
+    pl.move({ ...item, ref }, fileUrl(ref, 'stream'));
   };
 
   $('#v-body').addEventListener('input', (e) => {
@@ -244,9 +251,8 @@ export function videoView(_, params) {
     if (e.target.id === 't-out') { setOut(+e.target.value); seek(b); }
   });
   $('#v-body').addEventListener('click', guard(async (e) => {
-    const tb = e.target.closest('[data-tab]'), tl = e.target.closest('.tl'), x = e.target.closest('[data-v]');
+    const tb = e.target.closest('[data-tab]'), x = e.target.closest('[data-v]');
     if (tb) { tab = tb.dataset.tab; address(); drawTab(); return; }
-    if (tl && dur && e.target.tagName !== 'INPUT') { const r = tl.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * dur); return; }
     if (!x) return;
     switch (x.dataset.v) {
       case 'keep': { const r = await toggleKeep(item); moved(r); break; }
@@ -268,16 +274,19 @@ export function videoView(_, params) {
     n.focus(); n.click();
   });
   load().then(() => { if (!gone) draw(); }).catch((e) => { $('#v-body').innerHTML = `<p class="empty">${esc(e.message)}</p>`; });
-  let was = '';
+  let was = '', ticks = 0;
   return {
-    async update() { // someone else may move or finish the file; the player itself is left alone
+    async update() { // someone else may move or finish the file; the player goes on
       if (!item) return;
-      const before = item.recording;
+      const before = item.recording, at = ref;
       if (!await load()) return;
-      const s = JSON.stringify(item);
-      if (before && item && !item.recording) draw(); else if (item && s !== was) info();
+      const s = JSON.stringify({ ...item, watched: 0 });
+      if (before && !item.recording) { chatEnd = 0; lines = null; info(); drawTab(); activity(); readChat(); } // its chat may have been adjusted
+      else if (at !== ref) { info(); drawTab(); activity(); }
+      else if (s !== was) info();
       was = s;
+      if (item.recording) { readChat(); if (++ticks % 7 === 0) activity(); }
     },
-    destroy() { gone = true; const v = video(); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } },
+    destroy() { save(); gone = true; document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', save); pl?.destroy(); },
   };
 }

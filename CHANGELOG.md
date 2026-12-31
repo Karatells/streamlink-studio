@@ -2,6 +2,12 @@
 
 Versions that can be installed are on the [releases page](https://github.com/Karatells/streamlink-studio/releases).
 
+## Unreleased
+
+- **New player**: the timeline is the line of chat activity, and the chat is beside the video or over its darkened part, in full screen too. Moments and cutting are below the video
+- **Watch while it records**: a running recording can be watched from the beginning, with a button to go to live. `.ts` files play in the browser without converting
+- **Watch history**: a video goes on from the place where you stopped, and the library shows how much has been watched. It can be switched off or cleared in *Settings → Look and app*
+
 ## v1.2.0 (2026-12-29)
 
 - **Docker image** for x86-64 and ARM64: `ghcr.io/karatells/streamlink-studio`, also on Docker Hub. In Docker the panel shows the command to update instead of the button

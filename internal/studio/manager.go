@@ -99,6 +99,8 @@ type Manager struct {
 	unfinished []activeRec           // recordings of the previous run that only need processing
 	quit       chan struct{}         // closed when the panel is shutting down
 	quitOnce   sync.Once
+	players    atomic.Int32 // running ffmpeg of Play
+	codecs     sync.Map     // path -> playCodecs
 }
 
 func New(cfg Config, st *store.Store) *Manager {

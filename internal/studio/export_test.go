@@ -31,6 +31,7 @@ func (m *Manager) ThumbDir() string                               { return m.thu
 func (m *Manager) WaitIdle()                                      { m.wg.Wait() }
 func (m *Manager) SetJob(j *Job, f func(*Job))                    { m.setJob(j, f) }
 func (m *Manager) PutActive(a ActiveRec)                          { m.active.put(a) }
+func (m *Manager) Finalize(a ActiveRec)                           { m.finalize(a) }
 
 // MetaFile reads a metadata file as the next start would.
 func MetaFile(path string) map[string]RecMeta { return openMeta(path).snapshot() }
@@ -97,4 +98,9 @@ func (m *Manager) ApplyCheck(ch store.Channel, res streamlink.CheckResult) {
 	m.rtLocked(ch.ID).checking = true
 	m.mu.Unlock()
 	m.applyCheck(ch, res)
+}
+
+// AddPart tells where a session of the recorder begins in the file.
+func (a *ActiveRec) AddPart(at int64, began time.Time) {
+	a.Parts = append(a.Parts, recPart{At: at, Time: began})
 }

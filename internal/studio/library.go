@@ -30,6 +30,7 @@ type LibItem struct {
 	Recording bool       `json:"recording,omitempty"`
 	Busy      bool       `json:"busy,omitempty"` // a job reads or writes it
 	Chat      []string   `json:"chat,omitempty"`
+	Watched   *Watched   `json:"watched,omitempty"`
 	Expires   *time.Time `json:"expires,omitempty"` // when the age rule deletes it
 }
 
@@ -40,6 +41,12 @@ func (m *Manager) Library() []LibItem {
 	s := m.Store.Settings()
 	metas := m.meta.snapshot()
 	out := []LibItem{}
+	watched := func(ref string) *Watched {
+		if s.WatchHistoryOff {
+			return nil
+		}
+		return metas[ref].Watched
+	}
 	jobs := m.Jobs()
 	busy := func(ref string) bool {
 		for i := range jobs {
@@ -56,6 +63,7 @@ func (m *Manager) Library() []LibItem {
 			t := r.ModTime.AddDate(0, 0, s.RetainDays)
 			it.Expires = &t
 		}
+		it.Watched = watched(r.Name)
 		out = append(out, it)
 	}
 	channels := m.Store.Channels()
@@ -87,6 +95,7 @@ func (m *Manager) Library() []LibItem {
 		if it.Media {
 			it.Streamer, it.Platform, it.Title, it.Started = mediaInfo(it.Ref, name, fi.ModTime(), metas, channels, byID)
 			it.Quality = metas[it.Ref].Quality
+			it.Watched = watched(it.Ref)
 			it.Chat = chat.FormatsOf(filepath.Dir(p), name)
 			it.Busy = busy(it.Ref)
 			stems[it.Folder+"/"+chat.Stem(name)] = true

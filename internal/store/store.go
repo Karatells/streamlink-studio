@@ -76,6 +76,8 @@ type Settings struct {
 	TrashDays     int    `json:"trash_days"`      // how long deleted videos can be restored (0 = default)
 	DeleteMode    string `json:"delete_mode"`     // what the UI does on delete: "" = ask, "trash", "purge"
 
+	WatchHistoryOff bool `json:"watch_history_off"` // do not remember where watching stopped
+
 	// Chat capture while recording (Twitch).
 	ChatAll     bool     `json:"chat_all"`     // capture chat of every Twitch channel by default
 	ChatFormats []string `json:"chat_formats"` // txt, jsonl, srt; nil = ["txt"]

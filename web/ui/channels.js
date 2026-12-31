@@ -1,5 +1,5 @@
 /* Channels: what is being recorded, what needs attention, the rest; and the form of one channel. */
-import { $, $$, esc, t, te, api, toast, guard, ic, emptyBox, btn, link, avatar, field, select, toggle, pair, card, secret, saveBar, clearDirty, ask, fmtSize, fmtClock, platformName, state, settings, refresh } from './core.js';
+import { $, $$, esc, enc, t, te, api, toast, guard, ic, emptyBox, btn, link, avatar, field, select, toggle, pair, card, secret, saveBar, clearDirty, ask, fmtSize, fmtClock, platformName, state, settings, refresh } from './core.js';
 
 export const qualities = () => [['best', t('q_best')], ...['1080p60', '1080p', '720p60', '720p', '480p'].map((q) => [q, q]), ['audio_only', t('q_audio')]];
 /* A list of usual qualities that also keeps an unusual value typed earlier. */
@@ -65,7 +65,7 @@ export function channelsView() {
       sig = s;
       list.innerHTML = !chs.length ? `<div class="card">${emptyBox('tv', t('no_channels'), link(t('ch_add'), 'plus', '#/channel/new', '', 'primary'))}</div>` : `
         ${rec.length ? `<div class="lives">${rec.map((c) => `<section class="live"><div class="row nowrap">${avatar(c.display_name, c.plugin)}<div class="grow"><strong>${esc(c.display_name)}</strong><span>${esc(c.title || t('state_rec'))}</span></div><a class="ibtn" href="#/channel/${c.id}" aria-label="${te('ch_setup_x', { name: c.display_name })}" title="${te('ch_setup')}">${ic('gear', 20)}</a></div>
-          <div class="live-b"><div><span class="clock">${fmtClock((Date.now() - new Date(c.recording_since)) / 1000)}</span><span>${meta(platformName(c.plugin), c.recording_quality, c.recording_size ? fmtSize(c.recording_size) : '', c.chat_messages != null ? t('ch_chat_n', { n: c.chat_messages.toLocaleString() }) : '')}</span></div>${btn(t('stop'), 'stop', `data-act="stop" data-id="${c.id}" aria-label="${te('ch_stop_x', { name: c.display_name })}"`, 'danger')}</div></section>`).join('')}</div>` : ''}
+          <div class="live-b"><div><span class="clock">${fmtClock((Date.now() - new Date(c.recording_since)) / 1000)}</span><span>${meta(platformName(c.plugin), c.recording_quality, c.recording_size ? fmtSize(c.recording_size) : '', c.chat_messages != null ? t('ch_chat_n', { n: c.chat_messages.toLocaleString() }) : '')}</span></div><div class="row">${c.recording_file ? link(t('p_play'), 'play', `#/video?ref=${enc(c.recording_file)}`, `aria-label="${te('watch_x', { name: c.display_name })}"`) : ''}${btn(t('stop'), 'stop', `data-act="stop" data-id="${c.id}" aria-label="${te('ch_stop_x', { name: c.display_name })}"`, 'danger')}</div></div></section>`).join('')}</div>` : ''}
         ${bad.length ? card(['warn', t('ch_attention')], bad.map((c) => { const [text, act] = problem(c); return rowHtml(c, esc(text), 'warn', act) + (c.error ? `<details class="more"><summary>${te('ch_details')}</summary><p>${esc(c.error)}</p></details>` : ''); }).join('')) : ''}
         ${rest.length ? card(rec.length || bad.length ? ['tv', t('ch_rest')] : '', rest.map((c) => (c.status === 'live'
     ? rowHtml(c, meta(t('ch_live'), c.title), 'ok', btn(t('ch_record'), 'rec', `data-act="record" data-id="${c.id}"`, 'primary'))

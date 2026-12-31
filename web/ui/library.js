@@ -1,6 +1,6 @@
 /* Library: every video in one place. The address holds the place that is open:
    #/library?p=tmp | keep | trash | f:<folder> */
-import { $, $$, esc, enc, encPath, t, te, api, toast, guard, ic, duo, solid, emptyBox, btn, link, iconBtn, thumb, hydrateThumbs, fmtSize, fmtWhen, fmtHM, dayLabel, daysLeft, ymd, platformName, state, askName, refresh } from './core.js';
+import { $, $$, esc, enc, encPath, t, te, api, toast, guard, ic, duo, solid, emptyBox, btn, link, iconBtn, thumb, hydrateThumbs, fmtSize, fmtWhen, fmtHM, dayLabel, daysLeft, ymd, platformName, fmtClock, state, settings, askName, refresh } from './core.js';
 import { titleOf, isKept, rel, report, pickFolder, moveTo, release, toggleKeep, askDelete, mergeDialog, compressDialog, convert, renameDialog, upload, deleteForever } from './dialogs.js';
 
 const PAGE = 60;
@@ -9,6 +9,9 @@ let filtersOpen = false;
 export const videoUrl = (ref, tab) => `#/video?ref=${enc(ref)}${tab ? `&tab=${tab}` : ''}`;
 export const fileUrl = (ref, kind) => (isKept(ref) ? `api/files/${kind}/${encPath(rel(ref))}` : `api/recordings/${enc(ref)}/${kind}`);
 const place = (p) => `#/library${p === 'all' ? '' : `?p=${enc(p)}`}`;
+
+/* The watched part of a video, drawn along the lower edge of its picture. */
+export const seenBar = (i) => { const w = settings.watch_history && i.watched; return w ? `<span class="seen" role="img" aria-label="${te(w.done ? 'seen_all' : 'seen_to', { time: fmtClock(w.pos) })}"><i style="width:${w.done ? 100 : Math.max(2, Math.min(100, (w.pos / w.dur) * 100)).toFixed(1)}%"></i></span>` : ''; };
 
 export function stateOf(i) { // text + colour of the state line
   if (i.recording) return [t('state_rec'), 'live'];
@@ -93,12 +96,12 @@ export function libraryView(_, params) {
   const cardHtml = (i) => {
     const tr = at === 'trash';
     const [st, cls] = tr ? [t('trash_gone', { days: daysLeft(new Date(+new Date(i.deleted) + trashKeep * 864e5)) }), ''] : stateOf(i);
-    const can = !picking && !tr && i.media && !i.recording;
+    const can = !picking && !tr && i.media;
     const sel = pick.has(i.ref), name = titleOf(i);
     return `<article class="vid${sel ? ' pk' : ''}${open === i.ref && !picking ? ' on' : ''}" data-ref="${esc(i.ref)}" ${tr || i.recording ? '' : 'draggable="true"'}>
       <div class="vid-m scrub"><button type="button" class="vid-th" data-go tabindex="-1" aria-hidden="true">${i.media && !i.recording ? thumb(i.ref) : `<span class="thumb">${duo(i.recording ? 'rec' : i.dir ? 'folder' : 'file', 38)}</span>`}</button>
         ${picking && !i.recording ? `<span class="tick">${sel ? ic('check', 18) : ''}</span>` : ''}${i.recording ? `<span class="livetag">${te('live_tag')}</span>` : ''}
-        ${can ? `<a class="playbtn" href="${videoUrl(i.ref)}" aria-label="${te('watch_x', { name })}">${solid('play', 22)}</a>` : ''}</div>
+        ${can ? `<a class="playbtn" href="${videoUrl(i.ref)}" aria-label="${te('watch_x', { name })}">${solid('play', 22)}</a>` : ''}${tr ? '' : seenBar(i)}</div>
       <div class="vid-b"><button type="button" class="vid-t" data-go ${picking ? `aria-pressed="${sel}"` : `aria-expanded="${open === i.ref}"`} title="${esc(i.name)}"><span class="vt">${esc(name)}</span><span class="vs">${esc([i.streamer, i.media && !tr ? fmtHM(i.started) : '', fmtSize(i.size)].filter(Boolean).join(' · '))}</span><span class="vx ${cls}">${esc(st)}</span></button>
         ${i.media && !tr && !picking && !i.recording ? `<button type="button" class="ibtn keep" data-keep aria-pressed="${i.kept}" aria-label="${te(i.kept ? 'unkeep' : 'keep')}" title="${te(i.kept ? 'unkeep' : 'keep')}">${(i.kept ? solid : ic)('pin', 21)}</button>` : ''}</div></article>`;
   };
@@ -145,10 +148,10 @@ export function libraryView(_, params) {
     const chat = (i.chat || []).length > 0;
     const top = el.scrollTop, act = el.contains(document.activeElement) ? document.activeElement.dataset.d : null;
     el.innerHTML = `<div class="d-x">${iconBtn(t('close'), 'x', 'data-d="close"')}</div>
-      <div class="d-m scrub">${i.media && !i.recording ? thumb(i.ref) : `<span class="thumb">${duo(i.recording ? 'rec' : i.dir ? 'folder' : 'file', 52)}</span>`}${i.media && !i.recording && !tr ? `<a class="playbtn big" href="${videoUrl(i.ref)}" aria-label="${te('rec_play')}">${solid('play', 28)}</a>` : ''}</div>
-      <div><h2>${esc(name)}</h2><p class="muted">${esc([i.streamer, platformName(i.platform), fmtWhen(i.started), fmtSize(i.size)].filter(Boolean).join(' · '))}</p>${name === i.name ? '' : `<p class="fname">${esc(i.name)}</p>`}</div>
+      <div class="d-m scrub">${i.media && !i.recording ? thumb(i.ref) : `<span class="thumb">${duo(i.recording ? 'rec' : i.dir ? 'folder' : 'file', 52)}</span>`}${tr ? '' : seenBar(i)}${i.media && !tr ? `<a class="playbtn big" href="${videoUrl(i.ref)}" aria-label="${te('rec_play')}">${solid('play', 28)}</a>` : ''}</div>
+      <div><h2>${esc(name)}</h2><p class="muted">${esc([i.streamer, platformName(i.platform), fmtWhen(i.started), fmtSize(i.size)].filter(Boolean).join(' · '))}</p>${settings.watch_history && i.watched && !tr ? `<p class="vx accent">${te(i.watched.done ? 'seen_all' : 'seen_to', { time: fmtClock(i.watched.pos) })}</p>` : ''}${name === i.name ? '' : `<p class="fname">${esc(i.name)}</p>`}</div>
       ${tr ? `<p class="vx">${esc(st)}</p><div class="stack">${btn(t('trash_back'), 'undo', 'data-d="back"', 'primary')}${btn(t('del_forever'), 'bin', 'data-d="purge"', 'danger')}</div>`
-    : i.recording ? `<p class="vx live">${esc(st)}</p>${ch ? btn(t('rec_stop'), 'stop', `data-d="stop" data-id="${ch.id}"`, 'danger') : ''}${chat ? link(t('v_chat'), 'chat', videoUrl(i.ref, 'chat')) : ''}`
+    : i.recording ? `<p class="vx live">${esc(st)}</p>${ch ? btn(t('rec_stop'), 'stop', `data-d="stop" data-id="${ch.id}"`, 'danger') : ''}`
       : `${i.media ? `<div class="keepbox"><span class="vx ${cls}">${esc(st)}</span>${btn(t(i.kept ? 'unkeep' : 'keep'), 'pin', 'data-d="keep"', i.kept ? '' : 'primary')}</div>
         <div class="acts">${link(t('rec_trim'), 'cut', videoUrl(i.ref, 'cut'))}${(i.chat || []).includes('jsonl') ? link(t('v_moments'), 'star', videoUrl(i.ref, 'mom')) : ''}${chat ? link(t('v_chat'), 'chat', videoUrl(i.ref, 'chat')) : ''}${btn(t('rec_compress'), 'zip', 'data-d="zip"')}${i.ext === 'mp4' ? '' : btn(t('to_mp4'), 'mp4', 'data-d="mp4"')}</div><hr>` : `<p class="vx ${cls}">${esc(st)}</p>`}
         <div class="acts">${link(t('download'), 'down', fileUrl(i.ref, 'download'), 'download')}${btn(t('to_folder'), 'folder', 'data-d="mv"')}${btn(t('f_rename'), 'edit', 'data-d="ren"')}${i.kept ? btn(t('f_copy'), 'copy', 'data-d="cp"') : ''}${btn(t('delete'), 'bin', 'data-d="del"', 'danger')}</div>`}`;

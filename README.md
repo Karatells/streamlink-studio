@@ -146,7 +146,8 @@ More in [Build from source](docs/Build-from-Source.md).
 - Built-in FTP and FTPS server for the kept videos
 
 **Video**
-- Player with the Twitch chat replayed next to it
+- Player with the Twitch chat replayed next to it, also for a recording that is still running
+- Remembers where you stopped watching
 - Finds lively moments by the chat and cuts them into clips
 - Cutting, joining, conversion to MP4, compression to H.264 or H.265
 

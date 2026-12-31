@@ -296,6 +296,7 @@ func (m *Manager) TrimNamed(ref string, start, end float64, mode string, dest *s
 			"-avoid_negative_ts", "make_zero", "-movflags", "+faststart", out}
 	}
 	m.meta.copy(ref, outRef)
+	m.meta.setWatched(outRef, nil) // a clip is a new video
 	j := m.newJob("trim", ref, outRef)
 	snap := *j
 	m.wg.Add(1)

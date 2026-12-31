@@ -314,6 +314,11 @@ func (m *Manager) finalize(a activeRec) {
 	case keepTS:
 		done()
 	default:
+		if w := m.meta.watched(a.Tmp); w != nil { // watched while it was recorded: the video is longer now
+			w := *w
+			w.Dur = max(m.ProbeDuration(filepath.Join(m.Config.RecDir, out)), w.Pos)
+			m.meta.setWatched(a.Final, &w)
+		}
 		_ = os.Remove(tmpPath)
 		m.meta.remove(a.Tmp)
 		m.active.remove(a.Tmp)

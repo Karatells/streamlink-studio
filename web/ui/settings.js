@@ -162,8 +162,14 @@ const PAGES = {
   },
 
   app(el, alive) {
-    el.innerHTML = card('', select(t('app_lang'), 'ui-lang', langs(), lang)) + '<section class="card" id="themes"></section>' + card(['app', t('pwa_title')], `<p class="muted">${te('pwa_hint')}</p><div id="pwa"></div>`);
+    el.innerHTML = card('', select(t('app_lang'), 'ui-lang', langs(), lang)) + '<section class="card" id="themes"></section>'
+      + card(['history', t('hist_title')], toggle(t('hist_on'), 'id="hist"', settings.watch_history, t('hist_on_h')), `<div class="row">${btn(t('hist_clear'), 'bin', 'id="hist-x"', 'ghost danger')}</div>`) + card(['app', t('pwa_title')], `<p class="muted">${te('pwa_hint')}</p><div id="pwa"></div>`);
     $('#ui-lang').onchange = async (e) => { await setLang(e.target.value); await refresh(true); };
+    $('#hist').onchange = async (e) => { // takes effect at once, like the rest of this page
+      const el = e.target;
+      try { await saveSettings({ watch_history: el.checked }); toast(t('saved')); } catch (x) { el.checked = !el.checked; toast(x.message, true); }
+    };
+    $('#hist-x').onclick = guard(async () => { if (!await ask(t('hist_clear_q'), t('hist_clear_text'), t('hist_clear'))) return; await api('DELETE', '/watched'); toast(t('hist_cleared')); });
     const { Theme } = window;
     const themes = () => {
       const auto = Theme.auto(), on = auto ? [Theme.pick('dark'), Theme.pick('light')] : [Theme.current()];

@@ -45,9 +45,10 @@ See [FTP access](FTP-Access.md).
 
 - **Panel language**: English, Ukrainian, Russian
 - **Theme**: Night, Graphite, Forest, Black, Day, Paper, Mint, Sky. *As in the system* switches between a dark and a light one of your choice together with the device
+- **Watch history**: remember where a video was stopped and show it in the library. On at first. **Clear the history** forgets all positions
 - **App**: installs the panel as an app
 
-The language and the theme belong to the browser, so each device may have its own.
+The language and the theme belong to the browser, so each device may have its own. The watch history is common to all devices.
 
 ## System
 

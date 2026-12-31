@@ -2,7 +2,7 @@
 
 ![Library](images/library.jpg)
 
-All videos are in one place, sorted by day. Move the mouse over a picture to look through the video.
+All videos are in one place, sorted by day. Move the mouse over a picture to look through the video. The coloured strip at the bottom of a picture shows how much you have watched, see [Videos and clips](Videos-and-Clips.md).
 
 ## Temporary and kept
 

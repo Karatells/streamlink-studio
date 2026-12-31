@@ -24,7 +24,8 @@ type RecMeta struct {
 	Started   time.Time `json:"started"`
 	// Compressed marks files produced (or already examined) by the compressor,
 	// so the automatic rule never works on them twice.
-	Compressed bool `json:"compressed,omitempty"`
+	Compressed bool     `json:"compressed,omitempty"`
+	Watched    *Watched `json:"watched,omitempty"`
 }
 
 // metaStore is a small JSON index: ref -> RecMeta (see files.go for refs).
@@ -64,6 +65,10 @@ func (ms *metaStore) set(names []string, v RecMeta) {
 	ms.mu.Lock()
 	defer ms.mu.Unlock()
 	for _, n := range names {
+		v := v
+		if v.Watched == nil { // what a recording is remembered with after a restart does not know it
+			v.Watched = ms.data[n].Watched
+		}
 		ms.data[n] = v
 	}
 	ms.saveLocked()

@@ -75,6 +75,10 @@ Fields: `url`, `name`, `quality`, `auto_record`, `check_interval`, `filename_tem
 | `POST /api/trash/delete` | `ids`, or `all: true` |
 | `GET /api/thumb?ref=` | JPEG strip of 8 frames |
 | `GET /api/activity?ref=&bins=96` | chat messages per part of the video |
+| `GET /api/play/info?ref=` | length of a `.ts` file, its codecs and whether it is still being recorded |
+| `GET /api/play?ref=&from=` | a `.ts` file as fragmented MP4 from that second |
+| `PUT /api/watched` | `ref`, `pos`, `dur` in seconds: where watching stopped |
+| `DELETE /api/watched?ref=` | forget it. Without `ref`: for all videos |
 | `GET /api/moments?ref=&sens=&n=8` | moments. `sens`: `low`, `normal`, `high` |
 | `POST /api/moments/clip` | `ref`, `clips` (`start`, `end` in seconds), `mode`, `dest` |
 | `GET /api/cleanup` | what cleaning would delete |

@@ -2,13 +2,33 @@
 
 ![Video page](images/video.jpg)
 
-The video page has the player, the chat and the tools in one place. The bars under the player show how active the chat was; press them to jump there.
+The video page has the player with the chat, and the tools below it.
 
-`.ts`, `.mkv` and `.flv` files may not play in a browser. **To MP4** converts them without quality loss.
+The line at the bottom of the player is the timeline. It also shows how active the chat was: the higher the line, the more messages. Press it to jump there. Without a chat saved as **All data, .jsonl** the line is flat.
+
+| Key | Action |
+|---|---|
+| Space or K | play, pause |
+| ← → | 10 seconds back or forward |
+| M | sound |
+| F | full screen |
+| T | wide view |
+
+## Watching while it records
+
+A recording can be watched before it ends: open it in the library or press **Watch** in **Channels**. It starts from the beginning, and **Go to live** jumps to the newest part. When the recording is finished, the player goes on with the finished file.
+
+`.ts` files play too: the panel prepares them with `ffmpeg` while you watch, without encoding. This needs a browser that can play the codec of the stream. `.mkv` and `.flv` files may not play; **To MP4** converts them without quality loss.
+
+## Going on later
+
+The panel remembers where you stopped and goes on from there, on any device. A video watched to the end starts from the beginning. **Settings → Look and app → Watch history** switches this off or clears it.
 
 ## Chat
 
-The chat follows the video. Press a line to jump to its moment, or search for a word or a nickname. The buttons below download the chat files. How to save the chat is described in [Twitch chat](Twitch-Chat.md).
+The chat is beside the video or over its darkened right part, also in full screen. The buttons in the chat and in the player switch between the two or hide it.
+
+The chat follows the video. Press a line to jump to its moment, or search for a word or a nickname. The links under the title download the chat files. How to save the chat is described in [Twitch chat](Twitch-Chat.md).
 
 ## Moments
 

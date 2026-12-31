@@ -27,6 +27,7 @@ type SettingsView struct {
 	DefaultInterval int      `json:"default_interval"`
 	DefaultTemplate string   `json:"default_template"`
 	RemuxAfter      bool     `json:"remux_after"`
+	WatchHistory    bool     `json:"watch_history"`
 	ResumeMinutes   int      `json:"resume_minutes"`
 	StreamlinkBin   string   `json:"streamlink_bin"`
 	FFmpegBin       string   `json:"ffmpeg_bin"`
@@ -93,7 +94,7 @@ func settingsView(s store.Settings) SettingsView {
 		FTPRequireTLS: s.FTPRequireTLS, FTPPassive: s.FTPPassive, FTPPublicIP: s.FTPPublicIP, TelegramOn: s.TelegramOn, HasTelegramToken: s.TelegramToken != "", TelegramUsers: append([]int64{}, s.TelegramUsers...),
 		TelegramControl: s.TelegramControl, TelegramTypes: tt, TelegramLang: s.TelegramLang, HasTwitchToken: s.TwitchToken != "", HasPatreon: s.PatreonSession != "", HasCookies: s.HasCookies, Proxy: s.Proxy,
 		DefaultQuality: s.DefaultQuality, DefaultInterval: s.DefaultInterval, DefaultTemplate: s.DefaultTemplate,
-		RemuxAfter: s.RemuxAfter, ResumeMinutes: studio.ResumeMinutes(s), StreamlinkBin: s.StreamlinkBin, FFmpegBin: s.FFmpegBin, UpdateChannel: s.UpdateChannel,
+		RemuxAfter: s.RemuxAfter, WatchHistory: !s.WatchHistoryOff, ResumeMinutes: studio.ResumeMinutes(s), StreamlinkBin: s.StreamlinkBin, FFmpegBin: s.FFmpegBin, UpdateChannel: s.UpdateChannel,
 		UpdateAuto: !s.UpdateCheckOff, NotifyOff: append([]string{}, s.NotifyOff...),
 		GotifyOn: s.GotifyOn, GotifyURL: s.GotifyURL, HasGotifyToken: s.GotifyToken != "", GotifyTypes: gt, GotifyLang: s.GotifyLang,
 		CompressCodec: util.OrDefault(s.CompressCodec, "h264"), CompressLevel: util.OrDefault(s.CompressLevel, "balanced"),
@@ -113,6 +114,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		DefaultInterval *int      `json:"default_interval"`
 		DefaultTemplate *string   `json:"default_template"`
 		RemuxAfter      *bool     `json:"remux_after"`
+		WatchHistory    *bool     `json:"watch_history"`
 		ResumeMinutes   *int      `json:"resume_minutes"`
 		StreamlinkBin   *string   `json:"streamlink_bin"`
 		FFmpegBin       *string   `json:"ffmpeg_bin"`
@@ -185,6 +187,9 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.DefaultTemplate != nil && strings.TrimSpace(*in.DefaultTemplate) != "" {
 		s.DefaultTemplate = strings.TrimSpace(*in.DefaultTemplate)
+	}
+	if in.WatchHistory != nil {
+		s.WatchHistoryOff = !*in.WatchHistory
 	}
 	if in.RemuxAfter != nil {
 		s.RemuxAfter = *in.RemuxAfter
