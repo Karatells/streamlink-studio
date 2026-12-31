@@ -30,6 +30,7 @@ type Job struct {
 	Started  time.Time `json:"started"`
 
 	sources []string // every input file, when there are several (merge)
+	quiet   bool     // no notifications: whoever asked is told in another way
 }
 
 // uses reports whether an unfinished job reads or writes the file ref, or a
@@ -54,7 +55,11 @@ func (m *Manager) newJob(typ, in, out string) *Job { return m.newJobAs(typ, in, 
 
 // newJobAs creates a job; a "queued" job announces itself only when it starts.
 func (m *Manager) newJobAs(typ, in, out, status string) *Job {
-	j := &Job{ID: store.NewID(), Type: typ, Input: in, Output: out, Status: status, Progress: -1, Started: time.Now()}
+	return m.addJob(typ, in, out, status, false)
+}
+
+func (m *Manager) addJob(typ, in, out, status string, quiet bool) *Job {
+	j := &Job{ID: store.NewID(), Type: typ, Input: in, Output: out, Status: status, Progress: -1, Started: time.Now(), quiet: quiet}
 	m.mu.Lock()
 	m.jobs = append(m.jobs, j)
 	if len(m.jobs) > 60 { // drop the oldest finished jobs
@@ -94,7 +99,9 @@ func (m *Manager) jobEvent(j *Job, typ string) {
 		m.Counters.Inc("streamlink_studio_jobs_total", "type", j.Type, "result", "error")
 		m.Log.Add(store.Channel{}, "job", "error", j.Type+" failed: "+j.Input, p["error"])
 	}
-	m.Notes.Notify(typ, "", p, "")
+	if !j.quiet {
+		m.Notes.Notify(typ, "", p, "")
+	}
 }
 
 // Jobs returns a snapshot, newest first.
@@ -269,6 +276,10 @@ func (m *Manager) Trim(ref string, start, end float64, mode string, dest *string
 
 // TrimNamed is Trim with a custom suffix for the output name (<name>_<label>.mp4).
 func (m *Manager) TrimNamed(ref string, start, end float64, mode string, dest *string, label string) (*Job, error) {
+	return m.trim(ref, start, end, mode, dest, label, false)
+}
+
+func (m *Manager) trim(ref string, start, end float64, mode string, dest *string, label string, quiet bool) (*Job, error) {
 	in, err := m.srcFile(ref)
 	if err != nil {
 		return nil, err
@@ -300,7 +311,7 @@ func (m *Manager) TrimNamed(ref string, start, end float64, mode string, dest *s
 	}
 	m.meta.copy(ref, outRef)
 	m.meta.setWatched(outRef, nil) // a clip is a new video
-	j := m.newJob("trim", ref, outRef)
+	j := m.addJob("trim", ref, outRef, "running", quiet)
 	snap := *j
 	m.wg.Add(1)
 	go func() {

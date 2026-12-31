@@ -105,7 +105,8 @@ type Bot struct {
 	upd      *update.Updater
 	client   *http.Client
 	base     string
-	pollWait int // long-poll seconds
+	pollWait int   // long-poll seconds
+	limit    int64 // largest video in tests, 0 = that of the server
 	q        chan notify.Notification
 	once     sync.Once
 
@@ -121,6 +122,9 @@ type Bot struct {
 	fileIDs   map[string]string // pictures Telegram already has
 	found     map[int64]string  // what a person searched for
 	links     map[int64]string  // the link a person has to decide about
+	clipping  map[int64]bool    // a clip is being made for this person
+	week      []float64         // recorded per day, for the dashboard
+	weekAt    time.Time
 	denied    map[int64]time.Time
 	wmu       sync.Mutex
 	wr        *widgetRegistry
@@ -140,7 +144,7 @@ func New(m *studio.Manager, upd *update.Updater) *Bot {
 	}
 	return &Bot{m: m, upd: upd, client: &http.Client{}, base: strings.TrimRight(base, "/"), pollWait: 25,
 		q: make(chan notify.Notification, 64), denied: map[int64]time.Time{},
-		fileIDs: map[string]string{}, found: map[int64]string{}, links: map[int64]string{}, who: openPeople(m.Config.DataDir),
+		fileIDs: map[string]string{}, found: map[int64]string{}, links: map[int64]string{}, clipping: map[int64]bool{}, who: openPeople(m.Config.DataDir),
 		done: make(chan recorded, 64), poke: make(chan struct{}, 1)}
 }
 
@@ -331,6 +335,11 @@ func (t *Bot) callRetry(method string, p map[string]any, files map[string]string
 	tok, wait := t.token(), 15*time.Second
 	if len(files) > 0 {
 		wait = time.Minute
+		for _, f := range files {
+			if fi, err := os.Stat(f); err == nil {
+				wait += time.Duration(fi.Size()/(100<<10)) * time.Second // a slow line
+			}
+		}
 	}
 	call := func() error { return t.callFiles(context.Background(), tok, method, p, files, out, wait) }
 	err := call()

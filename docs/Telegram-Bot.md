@@ -61,9 +61,23 @@ Everybody on the list has their own `/settings`:
 
 The table in **Settings → Notifications** comes first: what is switched off for Telegram there cannot be switched on in the bot.
 
+## Clips
+
+*Cut a clip* on the screen of a recording sends a widget with the line of chat activity. Press a moment or any place of the line, choose the length (15 seconds to 2 minutes) and press **Cut and send**. The clip comes to the chat and is kept in the panel, in the folder `Clips` of the kept videos. It is cut without re-encoding, so it may begin a few seconds earlier.
+
+*Send here* sends a whole video. Telegram takes files of up to 50 MB from bots. For a larger one the bot asks whether to compress a copy, the original does not change. With your own Bot API server (`STUDIO_TELEGRAM_API`) the limit is 2000 MB.
+
+If your Telegram does not support widgets, the place is chosen with buttons.
+
 ## Dashboard
 
-`/dashboard` sends a [Telegram widget](https://core.telegram.org/bots/widgets) with the state of the channels, buttons to record and stop, free disk space and running jobs. It updates by itself when something changes. A new `/dashboard` replaces the old one. If your Telegram does not support widgets, the bot sends the menu and says why.
+`/dashboard` sends a [Telegram widget](https://core.telegram.org/bots/widgets) with three tabs:
+
+- **Channels**: who is live or recorded, with buttons to record and stop
+- **Processing**: the last jobs and their progress
+- **Disk**: free space and how much was recorded on each of the last 7 days
+
+It updates by itself when something changes. A new `/dashboard` replaces the old one. If your Telegram does not support widgets, the bot sends the menu and says why.
 
 ## Good to know
 

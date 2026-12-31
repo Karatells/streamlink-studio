@@ -273,48 +273,81 @@ func photoIDs(raw json.RawMessage) (out []string) {
 	return out
 }
 
-// multipartBody packs a request with files: everything that is not text goes as JSON.
-func multipartBody(params map[string]any, files map[string]string) (io.Reader, string, error) {
+// upload is the body of a request with files. They are read while they are
+// sent: a video does not have to fit into the memory.
+type upload struct {
+	io.Reader
+	files []*os.File
+	size  int64
+	kind  string
+}
+
+func (u *upload) Close() error {
+	for _, f := range u.files {
+		f.Close()
+	}
+	return nil
+}
+
+// newUpload packs a request with files: everything that is not text goes as JSON.
+func newUpload(params map[string]any, files map[string]string) (*upload, error) {
 	var b bytes.Buffer
+	var parts []io.Reader
+	u := &upload{}
 	w := multipart.NewWriter(&b)
+	flush := func() {
+		parts, u.size = append(parts, strings.NewReader(b.String())), u.size+int64(b.Len())
+		b.Reset()
+	}
 	for k, v := range params {
 		s, ok := v.(string)
 		if !ok {
 			j, err := json.Marshal(v)
 			if err != nil {
-				return nil, "", err
+				return nil, err
 			}
 			s = string(j)
 		}
 		if err := w.WriteField(k, s); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 	}
 	for name, path := range files {
 		f, err := os.Open(path)
 		if err != nil {
-			return nil, "", err
+			u.Close()
+			return nil, err
 		}
-		part, err := w.CreateFormFile(name, filepath.Base(path))
+		u.files = append(u.files, f)
+		fi, err := f.Stat()
 		if err == nil {
-			_, err = io.Copy(part, f)
+			_, err = w.CreateFormFile(name, name+filepath.Ext(path))
 		}
-		f.Close()
 		if err != nil {
-			return nil, "", err
+			u.Close()
+			return nil, err
 		}
+		flush()
+		parts, u.size = append(parts, io.LimitReader(f, fi.Size())), u.size+fi.Size()
 	}
-	return &b, w.FormDataContentType(), w.Close()
+	if err := w.Close(); err != nil {
+		u.Close()
+		return nil, err
+	}
+	flush()
+	u.Reader, u.kind = io.MultiReader(parts...), w.FormDataContentType()
+	return u, nil
 }
 
 func (t *Bot) request(ctx context.Context, url string, params map[string]any, files map[string]string) (*http.Request, error) {
 	var body io.Reader
-	kind := "application/json"
+	kind, size := "application/json", int64(0)
 	if len(files) > 0 {
-		var err error
-		if body, kind, err = multipartBody(params, files); err != nil {
+		u, err := newUpload(params, files)
+		if err != nil {
 			return nil, err
 		}
+		body, kind, size = u, u.kind, u.size
 	} else {
 		j, _ := json.Marshal(params)
 		body = bytes.NewReader(j)
@@ -322,6 +355,9 @@ func (t *Bot) request(ctx context.Context, url string, params map[string]any, fi
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 	if err != nil {
 		return nil, errors.New("bad request") // the address holds the token
+	}
+	if size > 0 {
+		req.ContentLength = size
 	}
 	req.Header.Set("Content-Type", kind)
 	return req, nil

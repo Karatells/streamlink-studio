@@ -122,6 +122,17 @@ func Detect(msgs []Message, duration float64, n int, sens string) []Moment {
 	return out
 }
 
+// Curve counts the messages in n equal parts of a video.
+func Curve(msgs []Message, duration float64, n int) []int {
+	bins := make([]int, n)
+	for _, m := range msgs {
+		if i := int(m.Offset / duration * float64(n)); duration > 0 && m.Offset >= 0 && i < n {
+			bins[i]++
+		}
+	}
+	return bins
+}
+
 // topTokens returns the most repeated words (usually emotes like "KEKW") in a time range.
 func topTokens(msgs []Message, from, to float64, n int) []string {
 	cnt := map[string]int{}

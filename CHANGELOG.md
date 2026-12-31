@@ -4,6 +4,8 @@ Versions that can be installed are on the [releases page](https://github.com/Kar
 
 ## Unreleased
 
+- **Telegram: clips.** *Cut a clip* under a recording opens a widget with the chat activity and the best moments: choose the place and the length, and the clip comes to the chat. A video larger than 50 MB can be compressed and sent, the original stays in the panel
+- **Telegram: the dashboard has tabs**: channels, processing with progress, and the disk with what was recorded in the last 7 days
 - **Telegram: one message for a stream.** It appears when the stream starts, shows the recording with a fresh picture and ends as the finished video with its length, size and best moments
 - **Telegram: a menu in one message** with channels, recordings with pictures, processing, disk space and settings. Send a link to add a channel, or any text to search the recordings
 - **Telegram: deleted videos go to the trash** and can be put back with one press. The trash can be opened and emptied from the bot

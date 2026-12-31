@@ -43,6 +43,8 @@ type widgetStateT struct {
 	X  int        `json:"x,omitempty"`
 	D  [2]float64 `json:"d"`
 	J  [2]int     `json:"j"`
+	W  [][]any    `json:"w,omitempty"` // jobs: type, file, percent (-1 waits, -2 failed)
+	G  []float64  `json:"g,omitempty"` // GB recorded on each of the last 7 days
 	RO int        `json:"ro,omitempty"`
 	NQ int        `json:"nq,omitempty"` // the widget cannot send requests: no buttons
 	M  string     `json:"m,omitempty"`  // one-off note for the widget that asked
@@ -111,7 +113,11 @@ func (t *Bot) widgetData(s store.Settings, note string, ts int64, noQ bool) (str
 		case "queued":
 			st.J[1]++
 		}
+		if len(st.W) < 4 {
+			st.W = append(st.W, []any{j.Type, clipRunes(filepath.Base(j.Input), 22), jobPercent(j)})
+		}
 	}
+	st.G = t.weekSizes()
 	for _, r := range rows {
 		st.C = append(st.C, []any{r.id, r.name, r.st, r.since})
 	}
@@ -124,59 +130,60 @@ func (t *Bot) widgetData(s store.Settings, note string, ts int64, noQ bool) (str
 	return out, live, rec
 }
 
-var widgetLabelKeys = []string{"rec", "stop", "none", "free", "jobs", "upd", "err", "more", "ro"}
+// jobPercent moves in steps of 5: every change is an edit of all the dashboards.
+func jobPercent(j studio.Job) int {
+	switch j.Status {
+	case "queued":
+		return -1
+	case "error":
+		return -2
+	case "done":
+		return 100
+	}
+	return max(0, min(95, int(j.Progress*20)*5))
+}
+
+// weekSizes counts what was recorded on each of the last 7 days. It reads the
+// whole library, so the answer is kept for a while.
+func (t *Bot) weekSizes() []float64 {
+	t.mu.Lock()
+	week, at := t.week, t.weekAt
+	t.mu.Unlock()
+	if week != nil && time.Since(at) < widgetHeartbeat {
+		return week
+	}
+	now := time.Now()
+	idx := map[string]int{}
+	for i := range 7 {
+		idx[now.AddDate(0, 0, i-6).Format(time.DateOnly)] = i
+	}
+	out := make([]float64, 7)
+	for _, it := range t.videos() {
+		if i, ok := idx[it.Started.Local().Format(time.DateOnly)]; ok {
+			out[i] += float64(it.Size) / (1 << 30)
+		}
+	}
+	for i := range out {
+		out[i] = round1(out[i])
+	}
+	t.mu.Lock()
+	t.week, t.weekAt = out, now
+	t.mu.Unlock()
+	return out
+}
+
+var widgetLabelKeys = []string{"rec", "stop", "none", "free", "upd", "err", "more", "ro", "chans", "jobs_tab", "disk", "wait", "done", "fail", "nojobs", "week", "live", "recs", "off", "prob"}
 
 func (t *Bot) widgetHTML(s store.Settings) string {
-	labels := map[string]string{}
+	labels := map[string]string{"lang": s.TelegramLang}
 	for _, k := range widgetLabelKeys {
 		labels[k] = i18n.Default.Tr(s.TelegramLang, "tg_w_"+k)
 	}
-	return strings.Replace(widgetTemplate, "__L__", jsonCompact(labels), 1)
+	for _, k := range []string{"remux", "trim", "merge", "compress"} {
+		labels[k] = i18n.Default.Tr(s.TelegramLang, "job_"+k)
+	}
+	return strings.Replace(dashboardTemplate, "__L__", jsonCompact(labels), 1)
 }
-
-// widgetTemplate has no external resources (widgets run without network access).
-// All dynamic text goes through textContent, never innerHTML.
-const widgetTemplate = `<style>
-:root{--c:var(--tg-theme-text-color,#222);--h:var(--tg-theme-hint-color,#888);--a:var(--tg-theme-button-color,#2f80ed);--b:var(--tg-theme-button-text-color,#fff)}
-*{box-sizing:border-box}
-#w{color:var(--c);font:14px/1.35 system-ui,sans-serif;padding:2px 0}
-.r{display:flex;align-items:center;gap:8px;padding:5px 0}
-.d{width:10px;height:10px;border-radius:50%;flex:none;background:var(--h);opacity:.5}
-.d.s1{background:#2ecc71;opacity:1}.d.s2{background:#e74c3c;opacity:1}.d.s3{background:#f39c12;opacity:1}
-.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.t{color:var(--h);font-variant-numeric:tabular-nums;font-size:12px}
-button{border:0;border-radius:8px;padding:4px 10px;background:var(--a);color:var(--b);font:inherit;font-size:12px;min-width:58px}
-button.x{background:#e74c3c;color:#fff}button:disabled{opacity:.5}
-.bar{height:6px;border-radius:3px;background:rgba(128,128,128,.25);margin:4px 0;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--a)}
-.f{display:flex;justify-content:space-between;align-items:center;color:var(--h);font-size:12px;gap:8px}
-.f button{background:none;color:var(--a);min-width:0;padding:2px 6px;font-size:16px}
-</style><div id="w"></div><script>
-var W=window.TelegramWidget,L=__L__,S=null,busy='',note='',tm=0;
-function E(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
-function P(n){return(n<10?'0':'')+n}
-function D(s){s=Math.max(0,s|0);var h=s/3600|0;return(h?h+':':'')+P(s/60%60|0)+':'+P(s%60)}
-function J(x){try{var o=JSON.parse(x);return o&&o.v===1?o:null}catch(e){return null}}
-function go(d){if(busy)return;busy=d;draw();W.request(d).then(function(r){busy='';var o=r&&r.result?J(r.result):null;if(o){S=o;note=o.m||''}fin()},function(){busy='';note=L.err;fin()})}
-function fin(){draw();clearTimeout(tm);if(note)tm=setTimeout(function(){note='';draw()},3500)}
-function draw(){
-var w=document.getElementById('w');w.textContent='';if(!S){w.appendChild(E('div','t','…'));return}
-S.c.forEach(function(c){
-var r=E('div','r');r.appendChild(E('span','d s'+c[2]));r.appendChild(E('span','n',c[1]));
-if(c[2]==2){var t=E('span','t','');t.setAttribute('data-s',c[3]);r.appendChild(t)}
-if(!S.ro&&!S.nq&&c[2]!=3){var q=c[2]==2?'stop':'rec',b=E('button',q=='stop'?'x':'',q=='stop'?L.stop:L.rec),k=q+':'+c[0];b.disabled=!!busy;b.onclick=function(){go(k)};r.appendChild(b)}
-w.appendChild(r)});
-if(!S.c.length)w.appendChild(E('div','t',L.none));
-if(S.x)w.appendChild(E('div','t',L.more.replace('{n}',S.x)));
-if(S.d[1]){var u=Math.max(0,Math.min(100,100-S.d[0]/S.d[1]*100)),bar=E('div','bar'),i=E('i');i.style.width=u+'%';bar.appendChild(i);w.appendChild(bar);
-w.appendChild(E('div','f',L.free.replace('{free}',S.d[0]).replace('{total}',S.d[1])))}
-if(S.j[0]+S.j[1])w.appendChild(E('div','t',L.jobs.replace('{run}',S.j[0]).replace('{q}',S.j[1])));
-var f=E('div','f'),m=E('span','',note||(S.ro?L.ro+' · ':'')+(S.ts?L.upd+' '+new Date(S.ts*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):''));
-f.appendChild(m);if(!S.nq){var rb=E('button','','⟳');rb.disabled=!!busy;rb.onclick=function(){go('r')};f.appendChild(rb)}w.appendChild(f);tick()}
-function tick(){var n=Date.now()/1000;document.querySelectorAll('[data-s]').forEach(function(e){e.textContent=D(n-e.getAttribute('data-s'))})}
-S=J(W.chatData);draw();setInterval(tick,1000);
-W.onEvent('chatDataChanged',function(){var o=J(W.chatData);if(o){S=o;draw()}});
-</script>`
 
 // ------------------------------------------------------------ tracking
 
@@ -351,7 +358,8 @@ func (t *Bot) cmdDashboard(s store.Settings, chat int64) {
 		var res tgMessage
 		err := t.call(context.Background(), t.token(), "sendWidget", map[string]any{
 			"chat_id": chat, "html": t.widgetHTML(s), "chat_data": data, "allow_queries": !noQ,
-			"caption": t.tr(s, "tg_w_caption", "live", strconv.Itoa(live), "rec", strconv.Itoa(rec)),
+			"caption":      t.tr(s, "tg_w_caption", "live", strconv.Itoa(live), "rec", strconv.Itoa(rec)),
+			"reply_markup": kbd{{{T: t.tr(s, "tgm_open_menu"), D: "+h"}}}.markup(),
 		}, &res, 20*time.Second)
 		return res, err
 	}
@@ -399,6 +407,11 @@ func (t *Bot) onWidgetQuery(s store.Settings, q *tgWidgetQuery) {
 	s = t.as(s, q.From.ID)
 	verb, arg, _ := strings.Cut(q.Data, ":")
 	note := ""
+	if verb == "clip" { // from the widget of moments, which shows only the note
+		_, note = t.pressClip(s, q.From.ID, 0, "v:"+arg)
+		answer(note)
+		return
+	}
 	switch verb {
 	case "r":
 	case "rec", "stop", "chk":

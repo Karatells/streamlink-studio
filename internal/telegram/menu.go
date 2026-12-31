@@ -259,7 +259,15 @@ func (t *Bot) itemScreen(s store.Settings, it studio.LibItem, ctx, note string) 
 		if it.Kept {
 			k = tgBtn{T: t.tr(s, "tgm_unkeep"), D: "u:" + h}
 		}
-		sc.kbd = append(sc.kbd, []tgBtn{k, {T: t.tr(s, "tgm_to_trash"), D: "t:" + h}})
+		sc.kbd = append(sc.kbd, []tgBtn{k, {T: t.tr(s, "tgm_to_trash"), D: "t:" + h}}, []tgBtn{{T: t.tr(s, "tgm_clip"), D: "m:" + hashRef(it.Ref)}})
+	}
+	if !it.Recording && it.Size <= t.videoLimit() {
+		b := tgBtn{T: t.tr(s, "tgm_send"), D: "vd:" + hashRef(it.Ref)}
+		if n := len(sc.kbd); n > 0 {
+			sc.kbd[n-1] = append(sc.kbd[n-1], b)
+		} else {
+			sc.kbd = kbd{{b}}
+		}
 	}
 	return t.back(s, sc, ctx)
 }

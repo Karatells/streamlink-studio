@@ -176,14 +176,23 @@ func (t *Bot) onCallback(s store.Settings, cb *tgCallback) {
 	if answerFirst[verb] {
 		t.answer(cb.ID, "")
 	}
-	sc, note := t.press(s, uid, data)
+	var sc screen
+	var note string
+	if clipVerbs[verb] {
+		if fresh {
+			msg = 0
+		}
+		sc, note = t.pressClip(s, uid, msg, data)
+	} else {
+		sc, note = t.press(s, uid, data)
+	}
 	if !answerFirst[verb] {
 		t.answer(cb.ID, note)
 	}
 	if sc.empty() {
 		return
 	}
-	if !fresh {
+	if !fresh && verb != "m" { // the menu stays above
 		if _, err := t.put(uid, msg, sc, true); !errors.Is(err, errGone) {
 			return
 		}

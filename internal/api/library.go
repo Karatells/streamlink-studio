@@ -70,11 +70,7 @@ func (a *API) activity(w http.ResponseWriter, r *http.Request) {
 		if dur <= 0 {
 			dur = msgs[len(msgs)-1].Offset + 1
 		}
-		for _, msg := range msgs {
-			if i := int(msg.Offset / dur * float64(n)); msg.Offset >= 0 && i < n {
-				bins[i]++
-			}
-		}
+		bins = chat.Curve(msgs, dur, n)
 	}
 	httpx.WriteJSON(w, 200, map[string]any{"bins": bins, "messages": len(msgs), "duration": dur})
 }

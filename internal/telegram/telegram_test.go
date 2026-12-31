@@ -46,6 +46,7 @@ type fakeTG struct {
 	reject  func(method string, p map[string]any) string // non-empty: answer with this 400 error
 	old     bool                                         // an API server that does not know rich messages
 	nextID  int64
+	upload  map[string]int64 // sizes of the last files
 }
 
 // params reads a request. The text of a rich message is put where an ordinary one
@@ -87,6 +88,12 @@ func newFakeTG(t *testing.T) *fakeTG {
 		}
 		p := params(r)
 		f.mu.Lock()
+		if r.MultipartForm != nil {
+			f.upload = map[string]int64{}
+			for k, v := range r.MultipartForm.File {
+				f.upload[k] = v[0].Size
+			}
+		}
 		f.calls = append(f.calls, tgCall{Method: method, P: p})
 		if f.reject != nil {
 			if d := f.reject(method, p); d != "" {
