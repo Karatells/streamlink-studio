@@ -86,7 +86,7 @@ export async function api(method, path, body, raw) {
   if (r.status === 401) { location.href = signIn; throw new Error('unauthorized'); }
   if (r.status === 204) return null;
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error === 'view_only' ? t('tga_view_only') : /^listen_\w+$/.test(data.error) ? t(data.error) : data.error || r.statusText);
+  if (!r.ok) throw new Error(data.error === 'view_only' ? t('tga_view_only') : /^(listen|backup)_\w+$/.test(data.error) ? t(data.error) : data.error || r.statusText);
   return data;
 }
 

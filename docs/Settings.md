@@ -1,6 +1,6 @@
 # Settings
 
-The settings are divided into nine sections. If you leave a section with unsaved changes, the panel offers to save or discard them.
+The settings are divided into sections. If you leave a section with unsaved changes, the panel offers to save or discard them.
 
 ## Recording
 
@@ -60,6 +60,10 @@ Where the panel opens and on which port. **From every network** is on at first. 
 If you would lose the connection by the change, the panel first asks you to open the new address. The old one works for 10 more minutes. When you have signed in at the new one, the change is saved and the old address is closed. Otherwise nothing changes.
 
 Keep **This server itself** on if the panel stands behind a reverse proxy or is opened through an SSH tunnel. FTP is separate and not affected. In Docker the address is set in `docker-compose.yml`, see [Docker](Docker.md#address-and-port).
+
+## Backup
+
+Saves the channels and the settings to a file, with or without passwords and keys, and restores them from it, on another server too. See [Backup](Updates-and-Backup.md#backup).
 
 ## System
 

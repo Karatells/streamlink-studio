@@ -30,7 +30,7 @@ watch, cut and sort them.
 
 - [Configuration](Configuration.md): environment variables, flags, the data folder
 - [Security and HTTPS](Security-and-HTTPS.md): password, reverse proxy, secrets
-- [Updates and backup](Updates-and-Backup.md): update channels, returning to the previous version, moving to another server
+- [Updates and backup](Updates-and-Backup.md): update channels, returning to the previous version, backup, moving to another server
 - [Monitoring](Monitoring.md): health, event log, Prometheus, Grafana
 
 ## Development

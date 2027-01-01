@@ -133,6 +133,9 @@ curl -u admin:password --data-binary @video.mp4 "http://localhost:8080/api/files
 |---|---|
 | `GET /api/settings`, `PUT /api/settings` | settings. Send only the fields to change |
 | `GET /api/listen`, `PUT`, `DELETE` | where the panel opens. `PUT` takes `{"hosts": ["wg0"], "port": 8080}`, `null` is every network. If the answer has `trial`, the old address stays until a signed-in request comes to a new one; `DELETE` cancels that |
+| `POST /api/backup` | the backup as a file. `{"secrets": true, "password": "…", "panel_password": "…"}` adds the secrets and encrypts the file with `password`, at least 8 characters; `panel_password` is that of the sign-in |
+| `POST /api/backup/check` | what a backup would change, without changing it. `file` is the text of the file, `password` is for an encrypted one |
+| `POST /api/backup/restore` | restore. The same fields, and `remove: true` deletes the channels that are not in the file |
 | `PUT /api/settings/cookies`, `DELETE` | common `cookies.txt` |
 | `GET /api/notifications`, `DELETE` | notifications |
 | `POST /api/notifications/read` | mark as read |

@@ -423,6 +423,24 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, 200, map[string]bool{"ok": true})
 }
 
+// Confirm checks the password of the panel once more, before something that a
+// person who only found an open page must not get. 0 and false = wrong password.
+func (a *Auth) Confirm(r *http.Request, pass string) (ok bool, wait time.Duration) {
+	if !a.Enabled() {
+		return true, 0
+	}
+	ip := clientIP(r)
+	if d := a.lockedFor(ip); d > 0 {
+		return false, d
+	}
+	if subtle.ConstantTimeCompare([]byte(pass), []byte(a.pass)) == 1 {
+		return true, 0
+	}
+	a.recordFail(ip)
+	time.Sleep(400 * time.Millisecond) // slow down guessing
+	return false, 0
+}
+
 func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)

@@ -222,6 +222,36 @@ func (s *Store) SetSettings(st Settings) error {
 	return s.saveLocked()
 }
 
+// Restore replaces the settings and puts all these channels in at once. The state
+// before it stays in <file>.before-restore.
+func (s *Store) Restore(st Settings, chs []Channel) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if b, err := os.ReadFile(s.path); err == nil {
+		if err := os.WriteFile(s.path+".before-restore", b, 0o600); err != nil {
+			return err
+		}
+	}
+	old := s.data
+	s.data.Settings = st
+	s.data.Channels = append([]Channel(nil), old.Channels...)
+next:
+	for _, c := range chs {
+		for i := range s.data.Channels {
+			if s.data.Channels[i].ID == c.ID {
+				s.data.Channels[i] = c
+				continue next
+			}
+		}
+		s.data.Channels = append(s.data.Channels, c)
+	}
+	if err := s.saveLocked(); err != nil {
+		s.data = old
+		return err
+	}
+	return nil
+}
+
 func CookiePath(dataDir, id string) string {
 	return filepath.Join(dataDir, "cookies", id+".txt")
 }

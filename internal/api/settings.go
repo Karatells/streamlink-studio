@@ -107,72 +107,92 @@ func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, 200, settingsView(a.m.Store.Settings()))
 }
 
+// settingsInput holds the settings that a request changes (nil = keep). A backup
+// keeps the settings in the same form, so restoring goes through the same checks.
+type settingsInput struct {
+	TwitchToken     *string   `json:"twitch_token"`    // nil = keep, "" = clear
+	PatreonSession  *string   `json:"patreon_session"` // nil = keep, "" = clear
+	Proxy           *string   `json:"proxy"`
+	DefaultQuality  *string   `json:"default_quality"`
+	DefaultInterval *int      `json:"default_interval"`
+	DefaultTemplate *string   `json:"default_template"`
+	RemuxAfter      *bool     `json:"remux_after"`
+	WatchHistory    *bool     `json:"watch_history"`
+	ResumeMinutes   *int      `json:"resume_minutes"`
+	StreamlinkBin   *string   `json:"streamlink_bin"`
+	FFmpegBin       *string   `json:"ffmpeg_bin"`
+	UpdateChannel   *string   `json:"update_channel"`
+	UpdateAuto      *bool     `json:"update_auto"`
+	NotifyOff       *[]string `json:"notify_off"`
+	GotifyOn        *bool     `json:"gotify_on"`
+	GotifyURL       *string   `json:"gotify_url"`
+	GotifyToken     *string   `json:"gotify_token"` // nil = keep, "" = clear
+	GotifyTypes     *[]string `json:"gotify_types"`
+	GotifyLang      *string   `json:"gotify_lang"`
+
+	TelegramOn      *bool     `json:"telegram_on"`
+	TelegramToken   *string   `json:"telegram_token"` // nil = keep, "" = clear
+	TelegramUsers   *[]int64  `json:"telegram_users"`
+	TelegramControl *bool     `json:"telegram_control"`
+	TelegramTypes   *[]string `json:"telegram_types"`
+	TelegramLang    *string   `json:"telegram_lang"`
+	TelegramAppURL  *string   `json:"telegram_app_url"`
+	RetainDays      *int      `json:"retain_days"`
+	RetainMaxGB     *int      `json:"retain_max_gb"`
+	MinFreeGB       *int      `json:"min_free_gb"`
+	MinFreeAction   *string   `json:"min_free_action"`
+	RetainAuto      *bool     `json:"retain_auto"`
+	TrashDays       *int      `json:"trash_days"`
+	DeleteMode      *string   `json:"delete_mode"`
+	ChatAll         *bool     `json:"chat_all"`
+	ChatFormats     *[]string `json:"chat_formats"`
+	ChatEmotes      *bool     `json:"chat_emotes"`
+	FTPOn           *bool     `json:"ftp_on"`
+	FTPPort         *int      `json:"ftp_port"`
+	FTPUser         *string   `json:"ftp_user"`
+	FTPPass         *string   `json:"ftp_pass"` // nil = keep, "" = clear
+	FTPReadOnly     *bool     `json:"ftp_readonly"`
+	FTPRequireTLS   *bool     `json:"ftp_require_tls"`
+	FTPPassive      *string   `json:"ftp_passive"`
+	FTPPublicIP     *string   `json:"ftp_public_ip"`
+
+	CompressCodec    *string `json:"compress_codec"`
+	CompressLevel    *string `json:"compress_level"`
+	CompressHeight   *int    `json:"compress_height"`
+	CompressAutoDays *int    `json:"compress_auto_days"`
+}
+
 func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		TwitchToken     *string   `json:"twitch_token"`    // nil = keep, "" = clear
-		PatreonSession  *string   `json:"patreon_session"` // nil = keep, "" = clear
-		Proxy           *string   `json:"proxy"`
-		DefaultQuality  *string   `json:"default_quality"`
-		DefaultInterval *int      `json:"default_interval"`
-		DefaultTemplate *string   `json:"default_template"`
-		RemuxAfter      *bool     `json:"remux_after"`
-		WatchHistory    *bool     `json:"watch_history"`
-		ResumeMinutes   *int      `json:"resume_minutes"`
-		StreamlinkBin   *string   `json:"streamlink_bin"`
-		FFmpegBin       *string   `json:"ffmpeg_bin"`
-		UpdateChannel   *string   `json:"update_channel"`
-		UpdateAuto      *bool     `json:"update_auto"`
-		NotifyOff       *[]string `json:"notify_off"`
-		GotifyOn        *bool     `json:"gotify_on"`
-		GotifyURL       *string   `json:"gotify_url"`
-		GotifyToken     *string   `json:"gotify_token"` // nil = keep, "" = clear
-		GotifyTypes     *[]string `json:"gotify_types"`
-		GotifyLang      *string   `json:"gotify_lang"`
-
-		TelegramOn      *bool     `json:"telegram_on"`
-		TelegramToken   *string   `json:"telegram_token"` // nil = keep, "" = clear
-		TelegramUsers   *[]int64  `json:"telegram_users"`
-		TelegramControl *bool     `json:"telegram_control"`
-		TelegramTypes   *[]string `json:"telegram_types"`
-		TelegramLang    *string   `json:"telegram_lang"`
-		TelegramAppURL  *string   `json:"telegram_app_url"`
-		RetainDays      *int      `json:"retain_days"`
-		RetainMaxGB     *int      `json:"retain_max_gb"`
-		MinFreeGB       *int      `json:"min_free_gb"`
-		MinFreeAction   *string   `json:"min_free_action"`
-		RetainAuto      *bool     `json:"retain_auto"`
-		TrashDays       *int      `json:"trash_days"`
-		DeleteMode      *string   `json:"delete_mode"`
-		ChatAll         *bool     `json:"chat_all"`
-		ChatFormats     *[]string `json:"chat_formats"`
-		ChatEmotes      *bool     `json:"chat_emotes"`
-		FTPOn           *bool     `json:"ftp_on"`
-		FTPPort         *int      `json:"ftp_port"`
-		FTPUser         *string   `json:"ftp_user"`
-		FTPPass         *string   `json:"ftp_pass"` // nil = keep, "" = clear
-		FTPReadOnly     *bool     `json:"ftp_readonly"`
-		FTPRequireTLS   *bool     `json:"ftp_require_tls"`
-		FTPPassive      *string   `json:"ftp_passive"`
-		FTPPublicIP     *string   `json:"ftp_public_ip"`
-
-		CompressCodec    *string `json:"compress_codec"`
-		CompressLevel    *string `json:"compress_level"`
-		CompressHeight   *int    `json:"compress_height"`
-		CompressAutoDays *int    `json:"compress_auto_days"`
-	}
+	var in settingsInput
 	if err := httpx.ReadJSON(r, &in); err != nil {
 		httpx.WriteErr(w, err)
 		return
 	}
 	s := a.m.Store.Settings()
+	updates := s.UpdateChannel
+	if err := applySettings(&s, in); err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	if err := a.m.Store.SetSettings(s); err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	if s.UpdateChannel != updates {
+		a.upd.Invalidate()
+	}
+	httpx.WriteJSON(w, 200, settingsView(s))
+}
+
+// applySettings checks the input and puts it into the settings.
+func applySettings(s *store.Settings, in settingsInput) error {
 	if in.TwitchToken != nil {
 		s.TwitchToken = strings.TrimSpace(*in.TwitchToken)
 	}
 	if in.PatreonSession != nil {
 		v, err := streamlink.CleanPatreonSession(*in.PatreonSession)
 		if err != nil {
-			httpx.WriteErr(w, err)
-			return
+			return err
 		}
 		s.PatreonSession = v
 	}
@@ -184,8 +204,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.DefaultInterval != nil {
 		if *in.DefaultInterval < 15 {
-			httpx.WriteErr(w, httpx.BadRequest("check interval must be at least 15 seconds"))
-			return
+			return httpx.BadRequest("check interval must be at least 15 seconds")
 		}
 		s.DefaultInterval = *in.DefaultInterval
 	}
@@ -210,20 +229,15 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.UpdateChannel != nil {
 		c := strings.ToLower(strings.TrimSpace(*in.UpdateChannel))
 		if c != "" && !update.ValidChannel(c) {
-			httpx.WriteErr(w, httpx.BadRequest("update channel must be stable, beta or nightly"))
-			return
+			return httpx.BadRequest("update channel must be stable, beta or nightly")
 		}
-		if c != s.UpdateChannel {
-			s.UpdateChannel = c
-			a.upd.Invalidate()
-		}
+		s.UpdateChannel = c
 	}
 	if in.NotifyOff != nil {
 		off := []string{}
 		for _, t := range *in.NotifyOff {
 			if !notify.ValidType(t) {
-				httpx.WriteErr(w, httpx.BadRequest("unknown notification type: "+t))
-				return
+				return httpx.BadRequest("unknown notification type: " + t)
 			}
 			off = append(off, t)
 		}
@@ -234,8 +248,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		if u != "" {
 			c, err := notify.CleanGotifyURL(u)
 			if err != nil {
-				httpx.WriteErr(w, httpx.BadRequest(err.Error()))
-				return
+				return httpx.BadRequest(err.Error())
 			}
 			u = c
 		}
@@ -247,8 +260,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.GotifyLang != nil {
 		l := strings.TrimSpace(*in.GotifyLang)
 		if l != "" && !i18n.Default.Has(l) {
-			httpx.WriteErr(w, httpx.BadRequest("unknown language: "+l))
-			return
+			return httpx.BadRequest("unknown language: " + l)
 		}
 		s.GotifyLang = l
 	}
@@ -256,8 +268,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		gt := []string{}
 		for _, t := range *in.GotifyTypes {
 			if !notify.ValidType(t) {
-				httpx.WriteErr(w, httpx.BadRequest("unknown notification type: "+t))
-				return
+				return httpx.BadRequest("unknown notification type: " + t)
 			}
 			gt = append(gt, t)
 		}
@@ -267,14 +278,12 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		s.GotifyOn = *in.GotifyOn
 	}
 	if s.GotifyOn && (s.GotifyURL == "" || s.GotifyToken == "") {
-		httpx.WriteErr(w, httpx.BadRequest("Gotify needs a server URL and an application token"))
-		return
+		return httpx.BadRequest("Gotify needs a server URL and an application token")
 	}
 	if in.TelegramToken != nil {
 		tok := strings.TrimSpace(*in.TelegramToken)
 		if tok != "" && !telegram.TokenRe.MatchString(tok) {
-			httpx.WriteErr(w, httpx.BadRequest("that does not look like a Telegram bot token (123456:ABC...)"))
-			return
+			return httpx.BadRequest("that does not look like a Telegram bot token (123456:ABC...)")
 		}
 		s.TelegramToken = tok
 	}
@@ -283,8 +292,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		users := []int64{}
 		for _, id := range *in.TelegramUsers {
 			if id <= 0 {
-				httpx.WriteErr(w, httpx.BadRequest("Telegram user IDs are positive numbers"))
-				return
+				return httpx.BadRequest("Telegram user IDs are positive numbers")
 			}
 			if !seen[id] {
 				seen[id] = true
@@ -292,8 +300,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(users) > 50 {
-			httpx.WriteErr(w, httpx.BadRequest("at most 50 Telegram users"))
-			return
+			return httpx.BadRequest("at most 50 Telegram users")
 		}
 		s.TelegramUsers = users
 	}
@@ -301,8 +308,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		tt := []string{}
 		for _, ty := range *in.TelegramTypes {
 			if !notify.ValidType(ty) {
-				httpx.WriteErr(w, httpx.BadRequest("unknown notification type: "+ty))
-				return
+				return httpx.BadRequest("unknown notification type: " + ty)
 			}
 			tt = append(tt, ty)
 		}
@@ -311,16 +317,14 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if in.TelegramLang != nil {
 		l := strings.TrimSpace(*in.TelegramLang)
 		if l != "" && !i18n.Default.Has(l) {
-			httpx.WriteErr(w, httpx.BadRequest("unknown language: "+l))
-			return
+			return httpx.BadRequest("unknown language: " + l)
 		}
 		s.TelegramLang = l
 	}
 	if in.TelegramAppURL != nil {
 		u, err := telegram.CleanAppURL(*in.TelegramAppURL)
 		if err != nil {
-			httpx.WriteErr(w, httpx.BadRequest(err.Error()))
-			return
+			return httpx.BadRequest(err.Error())
 		}
 		s.TelegramAppURL = u
 	}
@@ -331,8 +335,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		s.TelegramOn = *in.TelegramOn
 	}
 	if s.TelegramOn && s.TelegramToken == "" {
-		httpx.WriteErr(w, httpx.BadRequest("the Telegram bot needs a token"))
-		return
+		return httpx.BadRequest("the Telegram bot needs a token")
 	}
 	for _, f := range []struct {
 		dst *int
@@ -342,16 +345,14 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}{{&s.RetainDays, in.RetainDays, 36500, "days"}, {&s.RetainMaxGB, in.RetainMaxGB, 1_000_000, "size limit"}, {&s.MinFreeGB, in.MinFreeGB, 1_000_000, "free space"}} {
 		if f.src != nil {
 			if *f.src < 0 || *f.src > f.max {
-				httpx.WriteErr(w, httpx.BadRequest("invalid value: "+f.nm))
-				return
+				return httpx.BadRequest("invalid value: " + f.nm)
 			}
 			*f.dst = *f.src
 		}
 	}
 	if in.MinFreeAction != nil {
 		if *in.MinFreeAction != "warn" && *in.MinFreeAction != "clean" {
-			httpx.WriteErr(w, httpx.BadRequest("free space action must be warn or clean"))
-			return
+			return httpx.BadRequest("free space action must be warn or clean")
 		}
 		s.MinFreeAction = *in.MinFreeAction
 	}
@@ -360,15 +361,13 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ResumeMinutes != nil {
 		if *in.ResumeMinutes < 0 || *in.ResumeMinutes > studio.MaxResumeMinutes {
-			httpx.WriteErr(w, httpx.BadRequest("continue after a restart: 0-60 minutes"))
-			return
+			return httpx.BadRequest("continue after a restart: 0-60 minutes")
 		}
 		s.ResumeMinutes = in.ResumeMinutes
 	}
 	if in.TrashDays != nil {
 		if *in.TrashDays < 1 || *in.TrashDays > studio.MaxTrashDays {
-			httpx.WriteErr(w, httpx.BadRequest("trash: 1-365 days"))
-			return
+			return httpx.BadRequest("trash: 1-365 days")
 		}
 		s.TrashDays = *in.TrashDays
 	}
@@ -377,8 +376,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		case "ask", "trash", "purge":
 			s.DeleteMode = *in.DeleteMode
 		default:
-			httpx.WriteErr(w, httpx.BadRequest("delete mode must be ask, trash or purge"))
-			return
+			return httpx.BadRequest("delete mode must be ask, trash or purge")
 		}
 	}
 	if in.ChatAll != nil {
@@ -388,8 +386,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		cf := []string{}
 		for _, f := range *in.ChatFormats {
 			if !chat.ValidFormat(f) {
-				httpx.WriteErr(w, httpx.BadRequest("unknown chat format: "+f))
-				return
+				return httpx.BadRequest("unknown chat format: " + f)
 			}
 			cf = append(cf, f)
 		}
@@ -397,38 +394,33 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.FTPPort != nil {
 		if *in.FTPPort < 1 || *in.FTPPort > 65535 {
-			httpx.WriteErr(w, httpx.BadRequest("FTP port must be 1-65535"))
-			return
+			return httpx.BadRequest("FTP port must be 1-65535")
 		}
 		s.FTPPort = *in.FTPPort
 	}
 	if in.FTPUser != nil {
 		u := strings.TrimSpace(*in.FTPUser)
 		if len(u) > 64 || strings.ContainsAny(u, " \t\r\n\x00") {
-			httpx.WriteErr(w, httpx.BadRequest("FTP user name: up to 64 characters, no spaces"))
-			return
+			return httpx.BadRequest("FTP user name: up to 64 characters, no spaces")
 		}
 		s.FTPUser = u
 	}
 	if in.FTPPass != nil {
 		if p := *in.FTPPass; p != "" && (len(p) < 8 || len(p) > 128 || strings.ContainsAny(p, "\r\n\x00")) {
-			httpx.WriteErr(w, httpx.BadRequest("FTP password must be 8-128 characters"))
-			return
+			return httpx.BadRequest("FTP password must be 8-128 characters")
 		}
 		s.FTPPass = *in.FTPPass
 	}
 	if in.FTPPassive != nil {
 		if _, _, err := ftp.ParsePassiveRange(*in.FTPPassive); err != nil {
-			httpx.WriteErr(w, httpx.BadRequest(err.Error()))
-			return
+			return httpx.BadRequest(err.Error())
 		}
 		s.FTPPassive = strings.TrimSpace(*in.FTPPassive)
 	}
 	if in.FTPPublicIP != nil {
 		ip := strings.TrimSpace(*in.FTPPublicIP)
 		if ip != "" && net.ParseIP(ip).To4() == nil {
-			httpx.WriteErr(w, httpx.BadRequest("public IP must be an IPv4 address"))
-			return
+			return httpx.BadRequest("public IP must be an IPv4 address")
 		}
 		s.FTPPublicIP = ip
 	}
@@ -446,8 +438,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 			s.FTPPort = 2121
 		}
 		if s.FTPUser == "" || s.FTPPass == "" {
-			httpx.WriteErr(w, httpx.BadRequest("the FTP server needs a user name and a password"))
-			return
+			return httpx.BadRequest("the FTP server needs a user name and a password")
 		}
 	}
 	if in.CompressCodec != nil {
@@ -461,24 +452,18 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.CompressAutoDays != nil {
 		if *in.CompressAutoDays < 0 || *in.CompressAutoDays > 3650 {
-			httpx.WriteErr(w, httpx.BadRequest("auto-compress age must be between 0 and 3650 days"))
-			return
+			return httpx.BadRequest("auto-compress age must be between 0 and 3650 days")
 		}
 		s.CompressAutoDays = *in.CompressAutoDays
 	}
 	if in.CompressCodec != nil || in.CompressLevel != nil || in.CompressHeight != nil {
 		chk := studio.CompressOpts{Codec: s.CompressCodec, Level: s.CompressLevel, MaxHeight: s.CompressHeight}
 		if err := chk.Normalize(); err != nil {
-			httpx.WriteErr(w, err)
-			return
+			return err
 		}
 	}
 	if in.UpdateAuto != nil {
 		s.UpdateCheckOff = !*in.UpdateAuto
 	}
-	if err := a.m.Store.SetSettings(s); err != nil {
-		httpx.WriteErr(w, err)
-		return
-	}
-	httpx.WriteJSON(w, 200, settingsView(s))
+	return nil
 }

@@ -139,3 +139,38 @@ func (t *Bot) setChatCommands(ctx context.Context, s store.Settings, uid int64) 
 	_ = t.call(ctx, s.TelegramToken, "setMyCommands", map[string]any{"commands": t.commandList(s),
 		"scope": map[string]any{"type": "chat", "chat_id": uid}}, nil, 15*time.Second)
 }
+
+// People returns what everybody has chosen, for a backup.
+func (t *Bot) People() map[string]person {
+	t.who.mu.Lock()
+	defer t.who.mu.Unlock()
+	out := map[string]person{}
+	for k, p := range t.who.data {
+		out[k] = p
+	}
+	return out
+}
+
+// SetPeople puts the choices from a backup in place of those of the same people.
+func (t *Bot) SetPeople(raw json.RawMessage) error {
+	in := map[string]person{}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return err
+	}
+	for k, x := range in {
+		uid, err := strconv.ParseInt(k, 10, 64)
+		if err != nil || uid <= 0 {
+			continue
+		}
+		if x.Lang != "" && !slices.Contains(languages, x.Lang) {
+			x.Lang = ""
+		}
+		if !slices.Contains(quietChoices, x.Quiet) {
+			x.Quiet = ""
+		}
+		if err := t.who.change(uid, func(p *person) { *p = x }); err != nil {
+			return err
+		}
+	}
+	return nil
+}

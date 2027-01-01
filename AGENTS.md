@@ -36,6 +36,7 @@ Use a separate data folder for experiments. Never point a development build at t
 | `internal/emotes` | pictures and lists of chat emotes |
 | `internal/notify` | notifications and Gotify |
 | `internal/store` | settings and channels in `studio.json` |
+| `internal/backup` | the file of a backup and its encryption, what is inside is in `internal/api/backup.go` |
 | `internal/listen` | addresses and the port of the panel, network devices |
 | `internal/auth`, `eventlog`, `metrics`, `i18n`, `version` | sign-in, log, counters, translations, version |
 | `internal/util`, `fsutil`, `httpx` | small helpers. Safe paths and file names are in `fsutil` |
@@ -61,7 +62,9 @@ internals to them.
 
 **Secrets**
 - Twitch tokens, `cookies.txt`, Patreon `session_id`, passwords and bot tokens must not appear in answers of the API,
-  in logs, in errors or on a command line. The API says only whether a secret is set. Streamlink gets them through a
+  in logs, in errors or on a command line. The API says only whether a secret is set. The one exception is the
+  backup with secrets: encrypted with a password, and only after the password of the panel. A new secret goes into
+  `collect` in `internal/api/backup.go` and its test. Streamlink gets them through a
   private temporary file.
 - `session_id` goes to patreon.com only.
 - Never commit real tokens, stream links, personal data or a data folder. The repository is public.
@@ -101,7 +104,7 @@ internals to them.
 
 | Task | Places |
 |---|---|
-| New setting | `internal/store` (field, default, check), `web/ui/settings.js`, three locales, `docs/Settings.md` |
+| New setting | `internal/store` (field, default), `settingsView` and `applySettings` in `internal/api/settings.go`, `web/ui/settings.js`, three locales, `docs/Settings.md` |
 | New request | `internal/api/api.go` and a handler, a test, `docs/HTTP-API.md` |
 | New notification | `internal/notify` (`Types`), three locales, emoji in `internal/telegram`, `docs/Notifications.md` |
 | New metric | `internal/api/metrics.go`, the Grafana dashboard, `docs/Monitoring.md` |

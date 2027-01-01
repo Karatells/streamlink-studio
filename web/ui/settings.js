@@ -1,15 +1,15 @@
-/* Settings: ten sections with one "unsaved changes" bar. On phones the list of
+/* Settings: sections with one "unsaved changes" bar. On phones the list of
    sections is a page of its own (#/settings). */
 import { languages } from '../languages.config.js';
 import { installState, promptInstall, onInstallChange, clearAppCache } from '../pwa.js';
-import { $, $$, esc, t, te, api, toast, guard, ic, duo, emptyBox, btn, field, select, toggle, pair, heading, card, bar, secret, saveBar, mayLeave, clearDirty, ask, lang, setLang, fmtSize, fmtSpan, fmtHM, fmtWhen, platformName, state, settings, setSettings, saveSettings, refresh } from './core.js';
+import { signIn, $, $$, esc, t, te, api, toast, guard, ic, duo, emptyBox, btn, field, select, toggle, pair, heading, card, bar, secret, saveBar, mayLeave, clearDirty, ask, lang, setLang, fmtSize, fmtSpan, fmtHM, fmtWhen, platformName, state, settings, setSettings, saveSettings, refresh } from './core.js';
 import { markdown } from './text.js';
 import { qualityField, wireQuality } from './channels.js';
 import { codecs, levels, heights, deleteForever } from './dialogs.js';
 import { EVENTS } from './activity.js';
 
-const SECTIONS = ['recording', 'accounts', 'storage', 'notifications', 'ftp', 'app', 'access', 'system', 'log', 'updates'];
-const ICONS = { recording: 'rec', accounts: 'user', storage: 'disk', notifications: 'bell', ftp: 'net', app: 'look', access: 'globe', system: 'cpu', log: 'log', updates: 'upd' };
+const SECTIONS = ['recording', 'accounts', 'storage', 'notifications', 'ftp', 'app', 'access', 'backup', 'system', 'log', 'updates'];
+const ICONS = { recording: 'rec', accounts: 'user', storage: 'disk', notifications: 'bell', ftp: 'net', app: 'look', access: 'globe', backup: 'archive', system: 'cpu', log: 'log', updates: 'upd' };
 const OLD = { general: 'recording', auth: 'accounts', telegram: 'notifications', tools: 'system', stats: 'system' }; // addresses of version 1.0
 const v = (id) => $('#' + id).value.trim();
 const on = (id) => $('#' + id).checked;
@@ -34,7 +34,7 @@ export function settingsView(tab, params, opt) {
     el.id = 'sec';
     old.replaceWith(el);
     alive.timers.splice(0).forEach(clearTimeout);
-    await PAGES[cur](el, alive, draw);
+    await PAGES[cur](el, alive, draw, opt);
   };
   draw().catch((e) => { if (!alive.stop) $('#sec').innerHTML = `<p class="empty">${esc(e.message)}</p>`; });
   return { destroy() { alive.stop = true; alive.timers.forEach(clearTimeout); alive.offs.forEach((f) => f()); } };
@@ -225,6 +225,75 @@ const PAGES = {
       const r = await api('PUT', '/listen', { hosts, port: int('n-port') });
       return !r.trial;
     }, draw);
+  },
+
+  backup(el, alive, draw, opt) {
+    const pw = (label, id, hint) => field(label, id, '', { type: 'password', hint, attrs: 'data-free' });
+    el.innerHTML = (window.Tg ? `<p class="note">${te('bk_tg')}</p>` : card(['archive', t('bk_plain')], `<p class="muted">${te('bk_plain_hint')}</p><div class="row">${btn(t('bk_download'), 'down', 'id="b-plain"')}</div>`)
+      + card(['key', t('bk_full')], `<p class="muted">${te('bk_full_hint')}</p>`, pair(pw(t('bk_pass'), 'b-p1', t('bk_pass_hint')), pw(t('bk_pass2'), 'b-p2')), opt.auth ? pw(t('bk_panel'), 'b-panel', t('bk_panel_hint')) : '', `<div class="row">${btn(t('bk_download'), 'down', 'id="b-full"')}</div>`))
+      + card(['upd', t('bk_restore')], `<p class="muted">${te('bk_restore_hint')}</p><div class="row">${btn(t('bk_choose'), 'up', 'id="b-pick"')}<span class="muted" id="b-name"></span></div><input type="file" id="b-file" accept=".json,application/json" hidden><div id="b-plan" role="status"></div>`);
+    const save = (b, body) => guard(async () => {
+      b.disabled = true;
+      try {
+        const r = await fetch('api/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body()) });
+        if (r.status === 401) { location.href = signIn; return; }
+        if (!r.ok) { const e = (await r.json().catch(() => ({}))).error || r.statusText; throw new Error(/^backup_/.test(e) ? t(e) : e); }
+        const a = document.createElement('a'), u = URL.createObjectURL(await r.blob());
+        a.href = u; a.download = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '')?.[1] || 'streamlink-studio.json';
+        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+        if (body().secrets) ['b-p1', 'b-p2', 'b-panel'].forEach((id) => { if ($('#' + id)) $('#' + id).value = ''; });
+        toast(t('bk_saved'));
+      } finally { b.disabled = false; }
+    });
+    const p1 = $('#b-plain'), p2 = $('#b-full');
+    if (p1) p1.onclick = save(p1, () => ({ secrets: false }));
+    if (p2) {
+      p2.onclick = guard(async () => {
+        const password = $('#b-p1').value;
+        if ([...password].length < 8) throw new Error(t('backup_short'));
+        if (password !== $('#b-p2').value) throw new Error(t('bk_differ'));
+        await save(p2, () => ({ secrets: true, password, panel_password: $('#b-panel')?.value || '' }))();
+      });
+    }
+
+    const NAMES = { twitch_token: () => 'Twitch: ' + t('oauth_token'), patreon_session: () => 'Patreon session_id', telegram_token: () => 'Telegram: ' + t('tgs_token'), gotify_token: () => 'Gotify: ' + t('gotify_token'), gotify_url: () => 'Gotify: ' + t('gotify_url'),
+      ftp_pass: () => 'FTP: ' + t('password'), cookies: () => 'cookies.txt', url: () => t('bk_link') };
+    const missing = (p) => (p.missing.length ? `<b>${te('bk_missing')}</b><ul class="plan">${p.missing.map((m) => `<li><span>${esc(m.channel || t('nav_settings'))}</span><small>${esc(m.what.map((k) => NAMES[k]?.() || t(k)).join(', '))}</small></li>`).join('')}</ul><p class="muted">${te('bk_missing_hint')}</p>` : '');
+    const box = $('#b-plan');
+    let file = '', password = '';
+    const show = async () => {
+      const p = await api('POST', '/backup/check', { file, password });
+      if (alive.stop) return;
+      const list = (k, names) => (names.length ? [[t(k), esc(names.join(', '))]] : []);
+      box.innerHTML = `<div class="stack-l">${kv([[t('bk_made'), esc(`${fmtWhen(p.created)} · ${p.version}`)], [t('bk_kind'), te(p.secrets ? 'bk_kind_full' : 'bk_kind_plain')], ...list('bk_new', p.new), ...list('bk_changed', p.changed), ...list('bk_extra', p.extra)])}${missing(p)}
+        ${p.extra.length ? toggle(t('bk_remove'), 'id="b-rm" data-free', false, t('bk_remove_hint')) : ''}<div class="row">${btn(t('bk_go'), 'undo', 'id="b-go"', 'primary')}</div></div>`;
+      $('#b-go').onclick = guard(async () => {
+        const remove = !!$('#b-rm')?.checked;
+        if (!await ask(t('bk_go_q'), t(remove ? 'bk_go_text_rm' : 'bk_go_text'), t('bk_go'), remove)) return;
+        const b = $('#b-go'); b.disabled = true;
+        let r;
+        try { r = await api('POST', '/backup/restore', { file, password, remove }); } catch (e) { b.disabled = false; throw e; }
+        file = password = '';
+        setSettings(await api('GET', '/settings')); refresh();
+        if (alive.stop) return;
+        $('#b-name').textContent = '';
+        box.innerHTML = `<div class="stack-l"><p class="vx ok">${te('bk_done')}</p>${missing(r)}<div class="row"><a class="btn" href="#/channels">${ic('tv')}<span>${te('nav_channels')}</span></a></div></div>`;
+      });
+    };
+    $('#b-pick').onclick = () => $('#b-file').click();
+    $('#b-file').onchange = guard(async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      box.innerHTML = ''; password = ''; $('#b-name').textContent = f.name;
+      file = await f.text();
+      e.target.value = ''; // the same file can be chosen again
+      let head = {};
+      try { head = JSON.parse(file) || {}; } catch { /* the server says what is wrong */ }
+      if (!head.secrets) { await show(); return; }
+      box.innerHTML = `<form class="stack-l">${pw(t('bk_pass'), 'b-open')}<div class="row"><button class="btn primary">${ic('key')}<span>${te('bk_open')}</span></button></div></form>`;
+      $('#b-open').focus();
+      $('form', box).onsubmit = guard(async (ev) => { ev.preventDefault(); password = $('#b-open').value; if (password) await show(); });
+    });
   },
 
   async system(el, alive, draw) {

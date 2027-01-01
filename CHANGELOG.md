@@ -4,6 +4,7 @@ Versions that can be installed are on the [releases page](https://github.com/Kar
 
 ## Unreleased
 
+- **Backup and restore** in *Settings → Backup*: all channels and settings in one file, to move to another server without the videos. With tokens, passwords and cookies the file is encrypted with your password; without them it is readable, and the panel says what to enter again. Before restoring you see what will change
 - **Choose where the panel opens**: in every network, only through a VPN such as WireGuard, or only on the server itself, and on which port. *Settings → Access to the panel* changes it without a restart, and the old address works until you have opened the new one. If the VPN starts later than the panel, the panel waits for it
 - **The installer asks** about the network, the port and the password, and can change them later: `--configure`, `--listen=wg0`, `--port=9000`
 - **Docker**: the address, the port and the password can be set in a file `.env`, and the port can be opened for one network only
