@@ -73,7 +73,7 @@ A running recording goes on in the same file. The button in the panel does not w
 | Tag | What it is |
 |---|---|
 | `latest` | the latest release, rebuilt every week with a fresh streamlink |
-| `1.2.1`, `1.2` | a certain version |
+| `1.3.0`, `1.3` | a certain version |
 | `beta` | the newest version, previews included |
 | `nightly` | built from every change, may break |
 

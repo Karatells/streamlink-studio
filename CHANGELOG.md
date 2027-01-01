@@ -2,7 +2,7 @@
 
 Versions that can be installed are on the [releases page](https://github.com/Karatells/streamlink-studio/releases).
 
-## Unreleased
+## v1.3.0 (2027-01-01)
 
 - **Telegram: the whole panel inside Telegram**, with the player and the chat, without a password. Enter the HTTPS address of the panel in *Settings → Notifications → Telegram*; without it nothing changes
 - **Telegram: clips.** *Cut a clip* under a recording opens a widget with the chat activity and the best moments: choose the place and the length, and the clip comes to the chat. A video larger than 50 MB can be compressed and sent, the original stays in the panel
