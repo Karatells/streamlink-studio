@@ -86,7 +86,7 @@ export async function api(method, path, body, raw) {
   if (r.status === 401) { location.href = signIn; throw new Error('unauthorized'); }
   if (r.status === 204) return null;
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error === 'view_only' ? t('tga_view_only') : data.error || r.statusText);
+  if (!r.ok) throw new Error(data.error === 'view_only' ? t('tga_view_only') : /^listen_\w+$/.test(data.error) ? t(data.error) : data.error || r.statusText);
   return data;
 }
 
@@ -157,7 +157,7 @@ export const mayLeave = () => !isDirty() || confirm(t('unsaved_confirm'));
 window.addEventListener('beforeunload', (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 /* Watches the form in root and shows the "unsaved changes" bar at its end.
-   save() must reject on errors; reset() draws the form again. */
+   save() must reject on errors, false = it is not final yet; reset() draws the form again. */
 export function saveBar(root, save, reset, extra) {
   const bar = document.createElement('div');
   bar.className = 'savebar';
@@ -173,7 +173,7 @@ export function saveBar(root, save, reset, extra) {
   const go = $('[data-s]', bar);
   go.onclick = guard(async () => {
     go.disabled = true;
-    try { await save(); pageDirty = null; toast(t('saved')); reset(); } finally { go.disabled = false; }
+    try { const r = await save(); pageDirty = null; if (r !== false) toast(t('saved')); reset(); } finally { go.disabled = false; }
   });
   return sync;
 }

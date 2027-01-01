@@ -73,7 +73,9 @@ server {
 
 ## Without opening it to the internet
 
-A VPN such as WireGuard or Tailscale, or an SSH tunnel:
+**A VPN** such as WireGuard or Tailscale. Let the panel open only through it: **Settings → Access to the panel**, or `--listen=wg0` of [the script](Installation.md#who-can-open-the-panel), or `STUDIO_PUBLISH` in [Docker](Docker.md#address-and-port). Then connect to the VPN and open the address that the server has there, for example `http://10.8.0.1:8080`. Keep the password: everybody in the VPN reaches the panel.
+
+**An SSH tunnel**:
 
 ```bash
 ssh -L 8080:127.0.0.1:8080 user@server

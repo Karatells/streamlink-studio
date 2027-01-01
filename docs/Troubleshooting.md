@@ -9,7 +9,7 @@ sudo systemctl status streamlink-studio
 sudo journalctl -u streamlink-studio -e
 ```
 
-- `address already in use`: another program uses the port. Change `STUDIO_ADDR` in `/etc/streamlink-studio.env` and restart.
+- `address already in use`: another program uses the port. Choose another one: `--configure --port=9000` of [the script](Installation.md#who-can-open-the-panel).
 - It works on the server but not from another computer: open the port in the firewall, for example `sudo ufw allow 8080/tcp`.
 - `permission denied` for a folder: see [Videos on another disk](Installation.md#videos-on-another-disk).
 

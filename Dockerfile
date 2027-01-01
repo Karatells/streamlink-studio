@@ -21,6 +21,6 @@ ENV STUDIO_DOCKER=1 STUDIO_DATA=/data STUDIO_ADDR=:8080 HOME=/tmp
 VOLUME /data
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --start-interval=2s \
-  CMD wget -q -O /dev/null "http://127.0.0.1:${STUDIO_ADDR##*:}/healthz" || exit 1
+  CMD ["streamlink-studio", "-health"]
 ENTRYPOINT ["tini", "--", "docker-entrypoint"]
 CMD ["streamlink-studio"]

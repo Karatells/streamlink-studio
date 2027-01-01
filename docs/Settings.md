@@ -53,6 +53,14 @@ See [FTP access](FTP-Access.md).
 
 The language and the theme belong to the browser, so each device may have its own. The watch history is common to all devices.
 
+## Access to the panel
+
+Where the panel opens and on which port. **From every network** is on at first. Switch it off to choose the networks, for example only WireGuard.
+
+If you would lose the connection by the change, the panel first asks you to open the new address. The old one works for 10 more minutes. When you have signed in at the new one, the change is saved and the old address is closed. Otherwise nothing changes.
+
+Keep **This server itself** on if the panel stands behind a reverse proxy or is opened through an SSH tunnel. FTP is separate and not affected. In Docker the address is set in `docker-compose.yml`, see [Docker](Docker.md#address-and-port).
+
 ## System
 
 Health checks, disk space, statistics, paths to streamlink and ffmpeg, and the address and settings for Prometheus. Leave the paths empty to use the programs from `PATH`. See [Monitoring](Monitoring.md).

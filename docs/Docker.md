@@ -9,7 +9,7 @@ The image is published in two places, with the same content and the same tags:
 
 ## Docker Compose
 
-Download the file:
+[The website](https://karatells.github.io/streamlink-studio/#install) puts the file together with your password, port and network. Or download it:
 
 ```bash
 mkdir streamlink-studio && cd streamlink-studio
@@ -29,6 +29,40 @@ The panel is at `http://<server address>:8080`. Videos and settings are in the f
 ```bash
 docker run -d --name streamlink-studio --restart unless-stopped --stop-timeout 60 -p 8080:8080 -v "$PWD/data:/data" -e STUDIO_USER=admin -e STUDIO_PASS='change-me' -e TZ=Etc/UTC ghcr.io/karatells/streamlink-studio:latest
 ```
+
+## Address and port
+
+`STUDIO_PUBLISH` in `docker-compose.yml` says where the panel opens:
+
+| Value | The panel opens |
+|---|---|
+| `8080` | in every network |
+| `127.0.0.1:8080` | only on the server itself, for a reverse proxy |
+| `10.8.0.1:8080` | only through the network where the server has this address, such as WireGuard |
+
+Change the file, or put your values into a file `.env` beside it. Then a new `docker-compose.yml` does not overwrite them:
+
+```ini
+STUDIO_PUBLISH=10.8.0.1:8080
+STUDIO_USER=admin
+STUDIO_PASS='a-long-password'
+TZ=Europe/Kyiv
+```
+
+`STUDIO_VERSION` (`latest`, `beta`, `nightly`), `STUDIO_FOLDER`, `PUID` and `PGID` work there too. Apply with `docker compose up -d`.
+
+With `docker run` the same is `-p 10.8.0.1:8080:8080`.
+
+> [!NOTE]
+> Docker opens its ports past `ufw` and `firewalld`. Publishing on one address is the simplest way to keep others out.
+
+**If the VPN starts after Docker**, the container does not start, because the address does not exist yet. Then give the container the network of the server, and the panel waits for the VPN by itself. Replace `ports:` with `network_mode: host` and add to `environment:`
+
+```yaml
+      STUDIO_ADDR: wg0:8080
+```
+
+This way **Settings → Access to the panel** works too.
 
 ## Settings of the container
 

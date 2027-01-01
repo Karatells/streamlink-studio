@@ -11,7 +11,7 @@ sudo systemctl restart streamlink-studio
 
 | Variable | Flag | Default | Meaning |
 |---|---|---|---|
-| `STUDIO_ADDR` | `-addr` | `:8080` | address and port. `127.0.0.1:8080` allows only this computer |
+| `STUDIO_ADDR` | `-addr` | `:8080` | address and port, see [below](#address-and-port) |
 | `STUDIO_DATA` | `-data` | `./data` | data folder |
 | `STUDIO_RECORDINGS` | `-rec` | `<data>/recordings` | temporary recordings |
 | `STUDIO_SAVED` | `-saved` | `<data>/saved` | kept videos |
@@ -21,6 +21,20 @@ sudo systemctl restart streamlink-studio
 | `STREAMLINK_BIN`, `FFMPEG_BIN` | | from `PATH` | paths to the programs. The paths in the settings come first |
 
 A flag wins over its variable. `streamlink-studio -version` prints the version.
+
+### Address and port
+
+| `STUDIO_ADDR` | The panel opens |
+|---|---|
+| `:8080` | in every network |
+| `127.0.0.1:8080` | only on this computer |
+| `10.8.0.1:8080` | only at this address of the server |
+| `wg0:8080` | only through this network device. The panel follows it when it is switched on later or gets another address |
+| `wg0,localhost:8080` | at several, with one port |
+
+**Settings → Access to the panel** changes the same without a restart and keeps the choice in `listen.json`. Whatever was changed last counts: after a change of `STUDIO_ADDR` the choice made in the panel is ignored. So if you cannot open the panel any more, set another address with [the script](Installation.md#who-can-open-the-panel), or delete `listen.json` from the data folder and restart.
+
+Ports below 1024 need a right that the script gives to the service with `--port=80`.
 
 In [Docker](Docker.md) set them in `docker-compose.yml`.
 
@@ -47,6 +61,7 @@ Folders outside of `/var/lib/streamlink-studio` have to be allowed for the servi
 | `recordings.json` | streamer, title and start time of the videos |
 | `active.json` | recordings that are not finished yet |
 | `notifications.json`, `events.json` | notifications and the event log |
+| `listen.json` | address and port chosen in the panel |
 | `sessions.json` | sign-ins, only hashes |
 | `telegram_widgets.json` | dashboards sent by the bot |
 | `telegram_cards.json` | messages about the streams that are on now |

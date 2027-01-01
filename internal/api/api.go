@@ -13,6 +13,7 @@ import (
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/ftp"
 	"github.com/Karatells/streamlink-studio/internal/httpx"
+	"github.com/Karatells/streamlink-studio/internal/listen"
 	"github.com/Karatells/streamlink-studio/internal/studio"
 	"github.com/Karatells/streamlink-studio/internal/telegram"
 	"github.com/Karatells/streamlink-studio/internal/update"
@@ -26,6 +27,8 @@ type API struct {
 	upd  *update.Updater
 	tg   *telegram.Bot
 	ftp  *ftp.Server
+
+	Listen *listen.Server // the addresses of the panel; nil in tests
 }
 
 // New connects the parts of the program to the web interface.
@@ -35,6 +38,9 @@ func New(m *studio.Manager, auth *auth.Auth, upd *update.Updater, tg *telegram.B
 }
 
 func (a *API) state(w http.ResponseWriter, r *http.Request) {
+	if a.Listen != nil {
+		a.Listen.Seen(listen.Local(r))
+	}
 	chs := a.m.Store.Channels()
 	views := make([]studio.ChannelView, 0, len(chs))
 	active := []studio.ChannelView{}
@@ -117,6 +123,9 @@ func (a *API) Routes(static http.Handler) http.Handler {
 	})
 	mux.HandleFunc("GET /api/settings", a.getSettings)
 	mux.HandleFunc("PUT /api/settings", a.putSettings)
+	mux.HandleFunc("GET /api/listen", a.listenStatus)
+	mux.HandleFunc("PUT /api/listen", a.listenSet)
+	mux.HandleFunc("DELETE /api/listen", a.listenCancel)
 	mux.HandleFunc("PUT /api/settings/cookies", a.putCookies(true))
 	mux.HandleFunc("DELETE /api/settings/cookies", a.deleteCookies(true))
 

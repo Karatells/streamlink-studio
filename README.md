@@ -24,7 +24,9 @@ and [ffmpeg](https://ffmpeg.org/), so it can record the sites streamlink support
 
 A Linux server with systemd, x86-64 or ARM64. The script installs everything that is needed, including streamlink and ffmpeg.
 
-**With questions** (install, update or remove):
+**[Put your command together on the website](https://karatells.github.io/streamlink-studio/#install)**: script or Docker, password, port, and who can open the panel, for example only those connected to your WireGuard.
+
+**With questions** (install, update, change or remove):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash
@@ -40,7 +42,7 @@ Then open `http://<server address>:8080` and press **Add channel**.
 
 > [!IMPORTANT]
 > Without `--user` and `--password` the panel is open to everyone who can reach it. For access from the internet put it
-> behind HTTPS, see [Security and HTTPS](docs/Security-and-HTTPS.md).
+> behind HTTPS, or open it only through a VPN with `--listen=wg0`, see [Security and HTTPS](docs/Security-and-HTTPS.md).
 
 <details>
 <summary><b>Docker</b></summary>

@@ -1,20 +1,25 @@
 # docker compose up -d
+# Change the values here, or put them into a file ".env" beside this one, for example STUDIO_PASS=secret
 services:
   streamlink-studio:
-    image: ghcr.io/karatells/streamlink-studio:latest
+    image: ghcr.io/karatells/streamlink-studio:${STUDIO_VERSION:-latest} # or beta, nightly
     container_name: streamlink-studio
     restart: unless-stopped
     stop_grace_period: 1m # time to finish recordings
     ports:
-      - "8080:8080"
+      # STUDIO_PUBLISH is the port, or the address and the port where the panel opens:
+      #   8080            in every network
+      #   127.0.0.1:8080  only on this server, for a reverse proxy
+      #   10.8.0.1:8080   only through the network where the server has this address, such as WireGuard
+      - "${STUDIO_PUBLISH:-8080}:8080"
       # FTP access, if you turn it on in the settings (data ports there: 50000-50100)
       # - "2121:2121"
       # - "50000-50100:50000-50100"
     environment:
-      STUDIO_USER: admin
-      STUDIO_PASS: change-me # change it
-      TZ: Etc/UTC # for example Europe/Kyiv
-      PUID: 1000 # owner of the files, see the command "id"
-      PGID: 1000
+      STUDIO_USER: ${STUDIO_USER:-admin}
+      STUDIO_PASS: ${STUDIO_PASS:-change-me} # change it
+      TZ: ${TZ:-Etc/UTC} # for example Europe/Kyiv
+      PUID: ${PUID:-1000} # owner of the files, see the command "id"
+      PGID: ${PGID:-1000}
     volumes:
-      - ./data:/data
+      - ${STUDIO_FOLDER:-./data}:/data

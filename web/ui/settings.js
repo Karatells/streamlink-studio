@@ -1,15 +1,15 @@
-/* Settings: nine sections with one "unsaved changes" bar. On phones the list of
+/* Settings: ten sections with one "unsaved changes" bar. On phones the list of
    sections is a page of its own (#/settings). */
 import { languages } from '../languages.config.js';
 import { installState, promptInstall, onInstallChange, clearAppCache } from '../pwa.js';
-import { $, $$, esc, t, te, api, toast, guard, ic, duo, emptyBox, btn, field, select, toggle, pair, heading, card, bar, secret, saveBar, mayLeave, clearDirty, ask, lang, setLang, fmtSize, fmtSpan, fmtWhen, platformName, state, settings, setSettings, saveSettings, refresh } from './core.js';
+import { $, $$, esc, t, te, api, toast, guard, ic, duo, emptyBox, btn, field, select, toggle, pair, heading, card, bar, secret, saveBar, mayLeave, clearDirty, ask, lang, setLang, fmtSize, fmtSpan, fmtHM, fmtWhen, platformName, state, settings, setSettings, saveSettings, refresh } from './core.js';
 import { markdown } from './text.js';
 import { qualityField, wireQuality } from './channels.js';
 import { codecs, levels, heights, deleteForever } from './dialogs.js';
 import { EVENTS } from './activity.js';
 
-const SECTIONS = ['recording', 'accounts', 'storage', 'notifications', 'ftp', 'app', 'system', 'log', 'updates'];
-const ICONS = { recording: 'rec', accounts: 'user', storage: 'disk', notifications: 'bell', ftp: 'net', app: 'look', system: 'cpu', log: 'log', updates: 'upd' };
+const SECTIONS = ['recording', 'accounts', 'storage', 'notifications', 'ftp', 'app', 'access', 'system', 'log', 'updates'];
+const ICONS = { recording: 'rec', accounts: 'user', storage: 'disk', notifications: 'bell', ftp: 'net', app: 'look', access: 'globe', system: 'cpu', log: 'log', updates: 'upd' };
 const OLD = { general: 'recording', auth: 'accounts', telegram: 'notifications', tools: 'system', stats: 'system' }; // addresses of version 1.0
 const v = (id) => $('#' + id).value.trim();
 const on = (id) => $('#' + id).checked;
@@ -192,6 +192,39 @@ const PAGES = {
     };
     pwa();
     alive.offs.push(onInstallChange(pwa));
+  },
+
+  /* Where the panel can be reached. A change that would cut off this page waits until
+     the panel is opened at the new address; the server decides that. */
+  async access(el, alive, draw) {
+    const s = await api('GET', '/listen');
+    if (alive.stop) return;
+    const url = (a) => `http://${a.startsWith(':') ? location.hostname + a : a}${location.pathname}`;
+    if (s.docker) {
+      el.innerHTML = card(['globe', t('net_title')], `<p>${te('net_docker')}</p>`, copyable("    ports:\n      - '10.8.0.1:8080:8080'"), `<p class="muted">${te('net_docker_hint')}</p><a href="https://github.com/Karatells/streamlink-studio/wiki/Docker" target="_blank" rel="noopener noreferrer">${te('net_docs')}</a>`);
+      wireCopy(el);
+      return;
+    }
+    if (s.trial) {
+      el.innerHTML = card(['globe', t('net_trial')], `<p>${te('net_trial_text', { time: fmtHM(s.trial.until) })}</p><div class="urls">${s.trial.addrs.map((a) => `<a href="${esc(url(a))}">${esc(url(a))}</a>`).join('')}</div><p class="muted">${te('net_trial_hint')}</p><div class="row">${btn(t('net_trial_no'), 'undo', 'id="n-no"')}</div>`);
+      $('#n-no').onclick = guard(async () => { await api('DELETE', '/listen'); draw(); });
+      const wait = async () => { const n = await api('GET', '/listen').catch(() => s); if (alive.stop) return; if (n.trial) alive.later(wait, 3000); else { toast(t(n.port === s.trial.port && String(n.hosts) === String(s.trial.hosts) ? 'saved' : 'net_trial_over')); draw(); } };
+      alive.later(wait, 3000);
+      return;
+    }
+    const all = !s.hosts, has = (x) => !all && s.hosts.includes(x), known = new Set(s.devices.map((d) => d.name));
+    const off = (s.hosts || []).filter((h) => !known.has(h)); // a device that is off now, or a single IP address
+    const dev = (d) => toggle(`${t('net_k_' + d.kind)} (${d.name})`, `data-dev="${esc(d.name)}"`, has(d.name) || (d.kind === 'local' && (has('localhost') || has('127.0.0.1') || all)), d.addrs.join(', '));
+    const extra = off.filter((h) => h !== 'localhost' && h !== '127.0.0.1');
+    el.innerHTML = card(['globe', t('net_title')], toggle(t('net_all'), 'id="n-all"', all, t('net_all_hint')), `<div id="n-list" ${all ? 'hidden' : ''}>${s.devices.map(dev).join('')}${field(t('net_other'), 'n-other', extra.join(', '), { ph: 'wg0, 10.8.0.1', hint: t('net_other_hint'), attrs: 'autocapitalize="none" spellcheck="false"' })}</div>`,
+      field(t('net_port'), 'n-port', s.port, { type: 'number', attrs: 'min="1" max="65535" inputmode="numeric"', hint: t('net_port_hint') }),
+      s.missing.length ? `<p class="vx warn">${te('net_missing', { names: s.missing.join(', ') })}</p>` : '', `<p class="muted">${te('net_hint')}${settings.ftp_on ? ' ' + te('net_ftp') : ''}</p>`);
+    $('#n-all').onchange = () => { $('#n-list').hidden = on('n-all'); };
+    saveBar(el, async () => {
+      const hosts = on('n-all') ? null : [...$$('[data-dev]', el).filter((x) => x.checked).map((x) => x.dataset.dev), ...v('n-other').split(/[\s,]+/).filter(Boolean)];
+      const r = await api('PUT', '/listen', { hosts, port: int('n-port') });
+      return !r.trial;
+    }, draw);
   },
 
   async system(el, alive, draw) {

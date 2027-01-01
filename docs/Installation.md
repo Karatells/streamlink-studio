@@ -18,7 +18,7 @@ It asks what to do:
 curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash
 ```
 
-The same without questions:
+It asks who can open the panel, for the port, the password and the version. [The website](https://karatells.github.io/streamlink-studio/#install) puts a command without questions together for you, for example:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash -s -- --install --channel=stable --port=8080 --user=admin --password='change-me'
@@ -36,13 +36,35 @@ sudo bash install.sh
 |---|---|
 | `--install` | install |
 | `--update` | update, videos and settings stay |
+| `--configure` | change the address, the port or the password of an installed panel. Without other options it asks |
 | `--uninstall` | remove the program, videos and settings stay |
 | `--purge` | together with `--uninstall`: also delete **all videos and settings** |
 | `--channel=stable` | `stable`, `beta` or `nightly`, see [Updates and backup](Updates-and-Backup.md) |
-| `--port=8080` | port of the panel, only for the first installation |
-| `--user=…` `--password=…` | name and password for the panel, only for the first installation |
+| `--listen=all` | who can open the panel, see below |
+| `--port=8080` | port of the panel |
+| `--user=…` `--password=…` | name and password for the panel |
 
-The last two rows are written to `/etc/streamlink-studio.env` once. Later change them there, see [Configuration](Configuration.md).
+The last three rows are written to `/etc/streamlink-studio.env`, see [Configuration](Configuration.md). With `--update` and `--configure` only what you give is changed.
+
+### Who can open the panel
+
+| `--listen=` | The panel opens |
+|---|---|
+| `all` | in every network of the server |
+| `localhost` | only on the server itself, for a reverse proxy or an SSH tunnel |
+| `wg0` | only through this network device, here WireGuard. If it is off, the panel waits for it |
+| `10.8.0.1` | only at this IP address of the server |
+| `wg0,localhost` | at several |
+
+Only through WireGuard, for a panel that is already installed:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash -s -- --configure --listen=wg0
+```
+
+`ip -brief address` shows the devices and addresses of the server. The same can be changed in the panel: **Settings → Access to the panel**.
+
+Versions up to v1.3.0 understand one IP address only. For them the script writes the present address of the device.
 
 ### What the script does
 

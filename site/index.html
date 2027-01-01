@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="theme.js"></script>
 <script src="main.js" defer></script>
+<script src="install.js" defer></script>
 </head>
 <body>
 <header class="wrap top">
@@ -31,7 +32,7 @@
   <h1>Records the streams you can’t watch live</h1>
   <p class="lead">Add a channel once. Streamlink Studio runs on your own server, starts recording when the stream does, and puts the video into a library you can open from any device.</p>
   <div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash</code></pre><button type="button" data-copy>Copy</button></div>
-  <p class="small">For Linux with systemd, x86-64 or ARM64, or <a href="#install">in Docker</a>. Free and open source. The script asks before it installs. <a href="#install">Set a password</a> if others can reach the server.</p>
+  <p class="small">For Linux with systemd, x86-64 or ARM64, or <a href="#install">in Docker</a>. Free and open source. The script asks before it installs. Or <a href="#install">put the command together</a> with your password, port and network.</p>
   <figure class="shot">
     <img class="on-light" src="images/library-light.jpg" alt="Library with video previews sorted by day and folders on the left" width="2560" height="1600">
     <img class="on-dark" src="images/library.jpg" alt="Library with video previews sorted by day and folders on the left" width="2560" height="1600">
@@ -96,11 +97,29 @@
 </section>
 
 <section class="also" id="install"><div class="wrap">
-  <div class="head"><h2>Install</h2><p class="soft">The script brings streamlink and ffmpeg along and sets up a service. Afterwards the panel is at <code>http://&lt;server address&gt;:8080</code>.</p></div>
+  <div class="head"><h2>Install</h2><p class="soft">Fill in what matters to you, copy the command and run it on the server. Nothing you type here is sent anywhere.</p></div>
+  <form class="build" id="build" autocomplete="off">
+    <fieldset class="seg"><legend>How</legend>
+      <label><input type="radio" name="how" value="script" checked>Script</label><label><input type="radio" name="how" value="compose">Docker Compose</label><label><input type="radio" name="how" value="run">docker run</label></fieldset>
+    <fieldset class="seg"><legend>Version</legend>
+      <label><input type="radio" name="version" value="stable" checked>Stable</label><label><input type="radio" name="version" value="beta">Beta</label><label><input type="radio" name="version" value="nightly">Nightly</label></fieldset>
+    <fieldset class="seg wide"><legend>Who can open the panel</legend>
+      <label><input type="radio" name="who" value="all" checked>Every network</label><label><input type="radio" name="who" value="net">Only VPN or one network</label><label><input type="radio" name="who" value="local">Only the server itself</label></fieldset>
+    <p class="hint wide" id="who-hint"></p>
+    <label class="fld wide" id="net-box" hidden><span id="net-label"></span><input name="net" spellcheck="false" autocapitalize="none"><small id="net-hint"></small></label>
+    <label class="fld"><span>Name</span><input name="user" value="admin" spellcheck="false" autocapitalize="none"></label>
+    <label class="fld"><span>Password</span><span class="with"><input name="pass" spellcheck="false" autocapitalize="none"><button type="button" id="new-pass">New one</button></span></label>
+    <label class="fld"><span>Port</span><input name="port" value="8080" inputmode="numeric"></label>
+    <label class="fld dock" hidden><span>Folder for videos and settings</span><input name="folder" value="./data" spellcheck="false" autocapitalize="none"></label>
+    <label class="fld dock" hidden><span>Time zone</span><input name="tz" value="Etc/UTC" spellcheck="false"></label>
+    <label class="fld dock" hidden><span>Owner of the files, user:group</span><input name="owner" value="1000:1000" spellcheck="false"><small>The command <code>id</code> shows yours</small></label>
+    <div class="out wide">
+      <div class="cmd"><pre tabindex="0"><code id="out">curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash -s -- --install --channel=stable --port=8080 --user=admin --password='change-me'</code></pre><button type="button" data-copy id="out-copy">Copy</button></div>
+      <p class="hint" id="out-note" role="status">Change the password first. Afterwards the panel is at http://&lt;server address&gt;:8080</p>
+    </div>
+  </form>
   <div class="ways">
-    <div><h3>With a password</h3><p class="soft">The best choice if others can reach the server. Change the name and the password first.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash -s -- --install --port=8080 --user=admin --password='change-me'</code></pre><button type="button" data-copy>Copy</button></div></div>
-    <div><h3>With questions</h3><p class="soft">Install, update or remove. The panel opens without a password, which is fine only in a network you trust.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash</code></pre><button type="button" data-copy>Copy</button></div></div>
-    <div><h3>Docker</h3><p class="soft">One image for x86-64 and ARM64. Change the password in the file, then run <code>docker compose up -d</code>. <a href="https://github.com/Karatells/streamlink-studio/wiki/Docker">More about Docker</a></p><div class="cmd"><pre tabindex="0"><code>curl -fsSLO https://raw.githubusercontent.com/Karatells/streamlink-studio/main/docker-compose.yml</code></pre><button type="button" data-copy>Copy</button></div></div>
+    <div><h3>With questions</h3><p class="soft">The script asks about the network, the port and the password. It also updates, removes, and changes these settings later.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash</code></pre><button type="button" data-copy>Copy</button></div></div>
     <div><h3>Update</h3><p class="soft">For the script. There is also a button in the settings. Videos and settings stay.</p><div class="cmd"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Karatells/streamlink-studio/main/install.sh | sudo bash -s -- --update</code></pre><button type="button" data-copy>Copy</button></div></div>
   </div>
   <p style="margin-top:28px"><a href="https://github.com/Karatells/streamlink-studio/wiki/Installation">All options, other disks and removal</a></p>

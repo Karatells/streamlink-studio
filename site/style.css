@@ -91,6 +91,26 @@ section { padding-block: clamp(56px, 8vw, 104px); }
 .phones { display: flex; justify-content: center; gap: 20px; }
 .phones .shot { border-radius: 22px; width: min(260px, 50%); }
 
+.build { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 32px; margin-bottom: 56px; }
+.build .wide { grid-column: 1 / -1; }
+.build [hidden] { display: none; }
+.seg { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.seg legend, .fld > span:first-child { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.seg label { position: relative; display: flex; align-items: center; min-height: 46px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); cursor: pointer; }
+.seg input { position: absolute; opacity: 0; }
+.seg label:has(:checked) { background: var(--sel); box-shadow: 0 0 0 2px var(--accent); }
+.seg label:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 4px; }
+.hint, .fld small { font-size: 15px; color: var(--muted); }
+.build > .hint { margin-top: -12px; }
+.hint.bad { color: var(--live); }
+.fld { display: grid; align-content: start; min-width: 0; }
+.fld small { margin-top: 6px; }
+.fld input { width: 100%; min-width: 0; min-height: 46px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font: 16px Onest, system-ui, sans-serif; }
+.with { display: flex; gap: 10px; }
+.with button { flex: none; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); color: var(--text); font: 600 15px Onest, system-ui, sans-serif; cursor: pointer; }
+.out { display: grid; gap: 12px; min-width: 0; }
+.out pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmd button:disabled { opacity: .45; cursor: default; }
 .ways { display: grid; gap: 26px; }
 .ways > div { display: grid; gap: 10px; min-width: 0; }
 .faq details { border-top: 1px solid var(--line); }
@@ -106,6 +126,7 @@ footer p { margin-right: auto; }
   .step { grid-template-columns: minmax(0, 1fr); padding-block: 32px; }
   .state { display: none; }
 }
+@media (max-width: 620px) { .build { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) {
   body { font-size: 16px; }
   .top nav { gap: 20px; }

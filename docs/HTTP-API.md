@@ -132,6 +132,7 @@ curl -u admin:password --data-binary @video.mp4 "http://localhost:8080/api/files
 | Request | Meaning |
 |---|---|
 | `GET /api/settings`, `PUT /api/settings` | settings. Send only the fields to change |
+| `GET /api/listen`, `PUT`, `DELETE` | where the panel opens. `PUT` takes `{"hosts": ["wg0"], "port": 8080}`, `null` is every network. If the answer has `trial`, the old address stays until a signed-in request comes to a new one; `DELETE` cancels that |
 | `PUT /api/settings/cookies`, `DELETE` | common `cookies.txt` |
 | `GET /api/notifications`, `DELETE` | notifications |
 | `POST /api/notifications/read` | mark as read |

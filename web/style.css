@@ -415,6 +415,10 @@ section.live .btn span { color: inherit; font-size: 15px; }
 #plan:empty { display: none; }
 .cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--panel2); }
 .cmd code { flex: 1 1 220px; min-width: 0; white-space: pre-wrap; }
+.urls { display: grid; gap: 8px; justify-items: start; }
+.urls a { padding: 10px 0; font-weight: 600; overflow-wrap: anywhere; }
+#n-list { display: flex; flex-direction: column; gap: 14px; }
+#n-list[hidden] { display: none; }
 .logrow { display: flex; flex-direction: column; gap: 2px; }
 .logrow strong { color: var(--text); }
 .notes { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }

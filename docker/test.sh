@@ -30,6 +30,7 @@ jq -e '.streamlink.found and .ffmpeg.found' "$tmp/version" >/dev/null || fail "s
 [ "$(curl -s -o /dev/null -w '%{http_code}' $api/state)" = 401 ] || fail "open without a password"
 [ "$(curl "${auth[@]}" $api/update | jq -r '"\(.can_update) \(.reason)"')" = "false docker" ] || fail "the panel offers to replace itself"
 docker exec $id sh -c 'ps -o user,args | grep "[s]treamlink-studio$" | grep -q "^1234"' || fail "runs as another user"
+[ "$(curl "${auth[@]}" $api/listen | jq .docker)" = true ] || fail "does not notice the network of Docker"
 docker exec $id date +%Z | grep -q "^EE" || fail "time zone"
 docker exec $id streamlink --plugin-dir /data/plugins --can-handle-url https://www.patreon.com/someone || fail "Patreon plugin"
 
@@ -58,8 +59,20 @@ start=$(date +%s); docker stop -t 60 $id >/dev/null
 [ $(($(date +%s) - start)) -lt 20 ] || fail "stops too slowly"
 [ "$(docker inspect -f '{{.State.ExitCode}}' $id)" = 0 ] || fail "exit code"
 
-# as a fixed user, with a volume
+# in the network of the server, on one device only
 docker rm $id >/dev/null
+docker run -d --name $id --network host -e STUDIO_ADDR=lo:18082 "$image" >/dev/null
+healthy
+[ "$(curl -sS http://127.0.0.1:18082/api/listen | jq -c '[.docker, .hosts]')" = '[false,["lo"]]' ] || fail "network of the server"
+ip=$(hostname -I | awk '{print $1}')
+! curl -s -m 3 -o /dev/null "http://$ip:18082/healthz" || fail "open on $ip too"
+docker rm -fv $id >/dev/null
+
+compose=$(dirname "$0")/../docker-compose.yml
+STUDIO_PUBLISH=127.0.0.1:18083 docker compose -f "$compose" config --format json |
+  jq -e '.services[].ports[0] | .host_ip == "127.0.0.1" and .published == "18083"' >/dev/null || fail "docker-compose.yml: address"
+
+# as a fixed user, with a volume
 docker run -d --name $id --user 1000:1000 -v /data "$image" >/dev/null 2>&1 || fail "does not start with --user"
 sleep 2; docker logs $id 2>&1 | grep -q "cannot create" && echo "note: --user needs a folder that belongs to this user"
 echo "OK: $image"

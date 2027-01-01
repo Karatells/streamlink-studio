@@ -3,11 +3,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -18,6 +16,7 @@ import (
 	"github.com/Karatells/streamlink-studio/internal/auth"
 	"github.com/Karatells/streamlink-studio/internal/fsutil"
 	"github.com/Karatells/streamlink-studio/internal/ftp"
+	"github.com/Karatells/streamlink-studio/internal/listen"
 	"github.com/Karatells/streamlink-studio/internal/store"
 	"github.com/Karatells/streamlink-studio/internal/studio"
 	"github.com/Karatells/streamlink-studio/internal/telegram"
@@ -35,7 +34,8 @@ func env(key, def string) string {
 func main() {
 	var cfg studio.Config
 	showVersion := flag.Bool("version", false, "print version and exit")
-	flag.StringVar(&cfg.Addr, "addr", env("STUDIO_ADDR", ":8080"), "listen address (env STUDIO_ADDR)")
+	flag.StringVar(&cfg.Addr, "addr", env("STUDIO_ADDR", ":8080"), "address and port: :8080, 127.0.0.1:8080, wg0:8080 or wg0,localhost:8080 (env STUDIO_ADDR)")
+	health := flag.Bool("health", false, "ask the running panel whether it is well and exit")
 	flag.StringVar(&cfg.DataDir, "data", env("STUDIO_DATA", "./data"), "data directory (env STUDIO_DATA)")
 	flag.StringVar(&cfg.RecDir, "rec", os.Getenv("STUDIO_RECORDINGS"), "recordings directory (env STUDIO_RECORDINGS, default <data>/recordings)")
 	flag.StringVar(&cfg.SavedDir, "saved", os.Getenv("STUDIO_SAVED"), "Saved files directory (env STUDIO_SAVED, default <data>/saved)")
@@ -49,6 +49,13 @@ func main() {
 			fmt.Printf("streamlink-studio %s (%s)\n", version.Version, c)
 		} else {
 			fmt.Println("streamlink-studio", version.Version)
+		}
+		return
+	}
+	if *health {
+		if err := listen.Healthy(cfg.DataDir, cfg.Addr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
 		}
 		return
 	}
@@ -76,27 +83,31 @@ func main() {
 	tg := telegram.New(m, upd)
 	m.ExtraSink, m.OnRecorded = tg.Enqueue, tg.Recorded
 	files := ftp.New(m)
-	handler := login.Middleware(api.New(m, login, upd, tg, files).Routes(api.Static()))
+	web := api.New(m, login, upd, tg, files)
+	srv, err := listen.New(login.Middleware(web.Routes(api.Static())), cfg.DataDir, cfg.Addr, func(level, msg string) {
+		log.Println(msg)
+		m.Log.Add(store.Channel{}, "system", level, msg, "")
+	})
+	if err != nil {
+		log.Fatalf("STUDIO_ADDR: %v", err)
+	}
+	web.Listen = srv
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	log.Printf("Streamlink Studio %s (data: %s, recordings: %s)", version.Version, cfg.DataDir, cfg.RecDir)
+	if !login.Enabled() {
+		log.Println("WARNING: no STUDIO_USER/STUDIO_PASS set - the panel is open to anyone who can reach it")
+	}
+	if err := srv.Start(ctx); err != nil {
+		log.Fatal(err)
+	}
 	go m.Run(ctx)
 	go upd.Run(ctx)
 	go tg.Run(ctx)
 	go files.Run(ctx)
 	go m.RunAutoCompress(ctx)
 	go m.RunStorage(ctx)
-
-	srv := &http.Server{Addr: cfg.Addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		log.Printf("Streamlink Studio %s listening on %s (data: %s, recordings: %s)", version.Version, cfg.Addr, cfg.DataDir, cfg.RecDir)
-		if !login.Enabled() {
-			log.Println("WARNING: no STUDIO_USER/STUDIO_PASS set - the panel is open to anyone who can reach it")
-		}
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatal(err)
-		}
-	}()
 
 	<-ctx.Done()
 	log.Println("shutting down: stopping recordings...")

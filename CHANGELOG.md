@@ -2,6 +2,13 @@
 
 Versions that can be installed are on the [releases page](https://github.com/Karatells/streamlink-studio/releases).
 
+## Unreleased
+
+- **Choose where the panel opens**: in every network, only through a VPN such as WireGuard, or only on the server itself, and on which port. *Settings → Access to the panel* changes it without a restart, and the old address works until you have opened the new one. If the VPN starts later than the panel, the panel waits for it
+- **The installer asks** about the network, the port and the password, and can change them later: `--configure`, `--listen=wg0`, `--port=9000`
+- **Docker**: the address, the port and the password can be set in a file `.env`, and the port can be opened for one network only
+- **The website puts the installation command together** for the script and for Docker
+
 ## v1.3.0 (2027-01-01)
 
 - **Telegram: the whole panel inside Telegram**, with the player and the chat, without a password. Enter the HTTPS address of the panel in *Settings → Notifications → Telegram*; without it nothing changes

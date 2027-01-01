@@ -36,6 +36,7 @@ Use a separate data folder for experiments. Never point a development build at t
 | `internal/emotes` | pictures and lists of chat emotes |
 | `internal/notify` | notifications and Gotify |
 | `internal/store` | settings and channels in `studio.json` |
+| `internal/listen` | addresses and the port of the panel, network devices |
 | `internal/auth`, `eventlog`, `metrics`, `i18n`, `version` | sign-in, log, counters, translations, version |
 | `internal/util`, `fsutil`, `httpx` | small helpers. Safe paths and file names are in `fsutil` |
 | `internal/testkit`, `internal/api/apitest` | helpers for tests |
@@ -44,7 +45,7 @@ Use a separate data folder for experiments. Never point a development build at t
 | `install.sh` | installs, updates and removes the program |
 | `Dockerfile`, `docker/`, `docker-compose.yml` | the Docker image, its start script and `docker/test.sh` |
 | `docs/` | documentation, also the source of the GitHub wiki |
-| `site/` | the public website. `.github/workflows/pages.yml` publishes it on every push that changes it |
+| `site/` | the public website, `install.js` puts the installation command together: keep it in step with `install.sh` and `docker-compose.yml`. `.github/workflows/pages.yml` publishes it on every push that changes it |
 
 Direction of dependencies: `cmd` → `api` → `telegram`, `ftp`, `update` → `studio` → the rest. `studio` must not import
 `api`. `studio` is large on purpose: its parts share one lock and one state, do not split it further.
